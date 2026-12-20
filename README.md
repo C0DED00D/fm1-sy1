@@ -6,18 +6,25 @@ firmware, on M-VAVE's [fm1_open](https://github.com/m-vave/fm1_open) SDK, with t
 
 Each channel is one SY-1 channel: two triangle VCOs, noise, MODE A to F, a two-pole filter (WIDTH), a decay
 envelope, a pitch SWEEP up or down, an LFO and S&H, with each voice's own small component errors and a slow drift.
+Page 3 adds four controls the SY-1 hides inside: CMOS (how hard the oscillators' CMOS stage is driven, from a
+triangle towards a rounded square), HOLD (the VCA's cut-off: the hit holds, then stops), OSC2 (the second
+oscillator's pitch against the first) and X-MOD (how far OSC1 bends OSC2's pitch).
 How the sound is made: [sy1/voice.h](sy1/voice.h).
 
 ## The panel
 
-| FM-1 | Page 1 (EDIT off) | Page 2 (EDIT lit) |
-| --- | --- | --- |
-| ALGORITHM | MODE A..F | SWEEP down / off / up |
-| SELECT | FINE tune, -50..+50 cents | LFO wave: off / square / triangle |
-| KNOB1 | TUNE (C1..C7) | SWEEP SPEED |
-| KNOB2 | DECAY | SWEEP RANGE |
-| KNOB3 | WIDTH | LFO SPEED |
-| KNOB4 | LEVEL | LFO DEPTH |
+EDIT steps through the three pages (lit on pages 2 and 3; the screen shows P1, P2 or P3).
+
+| FM-1 | Page 1 | Page 2 | Page 3 |
+| --- | --- | --- | --- |
+| ALGORITHM | MODE A..F | SWEEP down / off / up | MODE A..F |
+| SELECT | FINE tune, -50..+50 cents | LFO wave: off / square / triangle | FINE tune |
+| KNOB1 | TUNE (C1..C7) | SWEEP SPEED | CMOS |
+| KNOB2 | DECAY | SWEEP RANGE | HOLD |
+| KNOB3 | WIDTH | LFO SPEED | OSC2, -24..+24 semitones |
+| KNOB4 | LEVEL | LFO DEPTH | X-MOD |
+
+OSC2 and X-MOD are heard in the MODEs that use the second oscillator (B, C, D, E).
 
 - **PLAY / REC:** TRIGGER 1 and TRIGGER 2 (they light on each hit).
 - **SEL:** which channel the knobs and keys work on (lit: channel 2).
@@ -29,14 +36,16 @@ How the sound is made: [sy1/voice.h](sy1/voice.h).
 Presets: TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM, UFO. A first start has KICK on
 channel 1 and SNARE on channel 2. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a
 real Pearl SY-1 (the raw one-shots in MusicRadar's free retro drum machine pack, whose SY-1 settings are not
-published), by their spectrum over the first half second; the rest are set by ear.
+published), by their spectrum over the first half second; the rest are set by ear. V04 uses HOLD on SNARE, CMOS, HOLD and OSC2
+on METAL, and OSC2 and X-MOD on DROP. Settings saved by V03 or earlier are not read by V04 (it starts from the presets).
 
 ## MIDI
 
 MIDI channel 1 plays channel 1, MIDI channel 2 plays channel 2, chromatically, C4 at TUNE, with velocity. Note
 ons go straight from the MIDI task to the sound, each one audio block (1.45 ms) after it arrives (COWBELL V06's
 timing). Controllers on the same channels: 7 LEVEL, 20 MODE, 21 TUNE, 22 FINE, 23 DECAY, 24 WIDTH, 25 SWEEP SPEED,
-26 SWEEP direction, 27 SWEEP RANGE, 28 LFO SPEED, 29 LFO wave, 30 LFO DEPTH, 31 S&H.
+26 SWEEP direction, 27 SWEEP RANGE, 28 LFO SPEED, 29 LFO wave, 30 LFO DEPTH, 31 S&H, 14 CMOS, 15 HOLD, 16 OSC2
+(0 is -24, 127 is +24 semitones), 17 X-MOD.
 
 ## Build
 

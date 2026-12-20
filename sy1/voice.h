@@ -28,12 +28,6 @@
 
 #define SY_NV   2u                              /* voices: the SY-1's two channels */
 #define SY_OS   2u                              /* oversampling */
-#ifndef SY_VCA_TH
-#define SY_VCA_TH 0                             /* the VCA's cut-off, Q15 of EG2: below it the hit is silent */
-#endif
-#ifndef SY_NOISE_TILT
-#define SY_NOISE_TILT 0                         /* the noise's tilt to the top, Q8 (0: white) */
-#endif
 #ifndef SY_DRIVE
 #define SY_DRIVE 2                              /* into the soft clip: x2 gives the overtones the real SY-1 has */
 #endif
@@ -54,6 +48,12 @@ typedef struct {
     uint8_t lfo_depth;                          /* 0..127: 0 .. 1 octave (also the S&H's range) */
     uint8_t sh;                                 /* 1: a random pitch offset each hit */
     uint8_t level;                              /* 0..127 */
+    uint8_t cmos;                               /* 0..127: the oscillators' CMOS stage gain, x1 .. x8 (a triangle
+                                                 * towards a rounded square: overtones) */
+    uint8_t hold;                               /* 0..127: the VCA's cut-off, as EG2 falls: 0 a plain fade, more
+                                                 * holds the hit, then stops it */
+    int8_t o2;                                  /* -24..+24: OSC2's pitch, semitones from where the MODE puts it */
+    uint8_t xmod;                               /* 0..127: OSC1 -> OSC2 frequency modulation, added to the MODE's */
 } sy_patch_t;
 
 /* the presets (PRESETS steps through them). KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are each fitted to one recording
@@ -61,18 +61,18 @@ typedef struct {
  * ClHat, Perc04, Perc01, Perc02, by spectrum over the first half second and, for the tones, start and end pitch. The rest
  * by ear */
 static const sy_patch_t SY_PRESET[] = {
-    /* name       mode note fine dec wid speed dir range lfo wave depth sh lvl */
-    {"TOM",        0,  38,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110},
-    {"KICK",       0,  27,  0,  82,  82,  74,  -1,  78,   0,  0,   0,  0, 120},
-    {"ZAP",        1,  40,  0,  57, 127,  53,  -1, 127,   0,  0,   0,  0, 100},
-    {"BOING",      1,  50,  0,  95, 70,  70,   1,  25,  60,  2,  10,  0, 105},
-    {"METAL",      0,  94,  0,  89, 127,   3,  -1,   3,   0,  0,   0,  0, 100},
-    {"DROP",       3,  51,  0,  87,  76, 105,  -1,  23,   0,  0,   0,  0, 105},
-    {"LASER",      4,  64,  0,  80, 85,  55,  -1,  70,   0,  0,   0,  0,  95},
-    {"HAT",        5,  46,  0,  51, 127,  28,  -1,  44,   0,  0,   0,  0, 100},
-    {"SNARE",      5,  25,  0,  86, 127,   0,  -1,  57,   0,  0,   0,  0, 105},
-    {"RANDOM",     0,  60,  0,  60, 80,   0,   0,   0,   0,  0,  60,  1, 100},
-    {"UFO",        1,  55,  0, 115, 90,  90,   1,  15,  75,  1,  30,  0, 100},
+    /* name       mode note fine dec wid speed dir range lfo wave depth sh lvl cmos hold o2 xmod */
+    {"TOM",       0,  38,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110,   0,   0,  0,   0},
+    {"KICK",      0,  27,  0,  82,  86,  74,  -1,  78,   0,  0,   0,  0, 120,   0,   0,  0,   0},
+    {"ZAP",       1,  40,  0,  57, 127,  53,  -1, 127,   0,  0,   0,  0, 100,   0,   0,  0,   0},
+    {"BOING",     1,  50,  0,  95,  70,  70,   1,  25,  60,  2,  10,  0, 105,   0,   0,  0,   0},
+    {"METAL",     2,  93, 50,  93, 125,   0,   0,   0,   0,  0,   0,  0, 100, 127,  16,-16,   0},
+    {"DROP",      3,  51,  0,  89,  59,  97,  -1,  27,   0,  0,   0,  0, 105,  10,   0, -2,  37},
+    {"LASER",     4,  64,  0,  80,  85,  55,  -1,  70,   0,  0,   0,  0,  95,   0,   0,  0,   0},
+    {"HAT",       5,  46,  0,  51, 127,  28,  -1,  44,   0,  0,   0,  0, 100,   0,   0,  0,   0},
+    {"SNARE",     5,  28,  0, 101, 113,   0,  -1,  64,   0,  0,   0,  0, 105,   0,  20,  0,   0},
+    {"RANDOM",    0,  60,  0,  60,  80,   0,   0,   0,   0,  0,  60,  1, 100,   0,   0,  0,   0},
+    {"UFO",       1,  55,  0, 115,  90,  90,   1,  15,  75,  1,  30,  0, 100,   0,   0,  0,   0},
 };
 #define SY_NPRESET (sizeof SY_PRESET / sizeof SY_PRESET[0])
 
@@ -115,7 +115,6 @@ typedef struct {
     uint32_t ph1, ph2, inc1, inc2;              /* the VCOs: phases and their steps at the end of the last chunk */
     int32_t y1, y2;                             /* the filter's poles */
     int32_t z[7];                               /* the last 88.2 kHz samples, for the half-band down-sampler */
-    int32_t nzp;                                /* the last noise sample (the tilt) */
     int32_t a;                                  /* the VCA's gain at the end of the last chunk (Q15) */
     uint32_t e1, e2;                            /* EG1 (sweep), EG2 (decay): attenuation, Q16 octaves */
     int32_t semis;                              /* the key's offset from TUNE */
@@ -177,6 +176,18 @@ static inline __attribute__((always_inline)) int32_t sy_tri(uint32_t ph, uint32_
     return v > 32767 ? 32767 : v < -32767 ? -32767 : v;
 }
 
+/* the CMOS inverter stage after each triangle core: gain g (Q8), then the inverters' rounded clipping. At x1 it
+ * leaves the triangle as it is; turned up, the triangle flattens into a rounded square and gains overtones */
+static inline __attribute__((always_inline)) int32_t sy_cmos(int32_t x, int32_t g)
+{
+    int32_t x2;
+    if (g <= 256) return x;
+    x = (x * g) >> 8;
+    x = x > 32767 ? 32767 : x < -32767 ? -32767 : x;
+    x2 = (x * x) >> 15;
+    return (3 * x - ((x * x2) >> 15)) >> 1;
+}
+
 static void sy_init(uint32_t seed)
 {
     uint32_t k, s = seed | 1u;
@@ -234,7 +245,7 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         sy_voice_t *v = &SYV[k];
         const sy_patch_t *q;
         const sy_mode_t *m;
-        int32_t env, cv, mod, cut, g1, g2, a1, da, di1, di2, fm, note, r1r, r2r;
+        int32_t env, cv, mod, cut, g1, g2, a1, da, di1, di2, fm, note, r1r, r2r, cg;
         uint32_t i1, i2, r1, kup1, kdn1, r2, kup2, kdn2, i1n, i2n, k2;
         if (!v->on) continue;
         q = v->q;
@@ -272,21 +283,18 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         }
         cv = note * SY_OCT / 12 + (int32_t)q->fine * (SY_OCT / 1200) + v->tol_cv + (v->drift >> 6) + mod;
         i1n = sy_inc(cv + m->c1 * (SY_OCT / 1200));
-        i2n = sy_inc(cv + (m->c2 * (SY_OCT / 1200)) + v->tol_c2);
+        i2n = sy_inc(cv + (m->c2 * (SY_OCT / 1200)) + (int32_t)q->o2 * SY_OCT / 12 + v->tol_c2);
         if (!v->inc1) { v->inc1 = i1n; v->inc2 = i2n; }   /* a voice from silence: no glide in */
         /* WIDTH: up to 8.2 octaves over 80 Hz at the hit, half of it as the hit dies away */
         cut = SY_FC_MIN + (int32_t)(((int64_t)q->width * (41 * SY_OCT / 5 / 127)
                                      * (16384 + ((int64_t)env >> 1))) >> 15) + m->cut;
         g1 = sy_pole(cut);
         g2 = sy_pole(cut + SY_SPREAD + v->tol_spread);
-#if SY_VCA_TH
-        {   /* the VCA's transistors pass nothing below a threshold: EG2 holds, then the hit stops */
-            int32_t e = env > SY_VCA_TH ? (int32_t)(((int64_t)(env - SY_VCA_TH) * (int32_t)(1073741824 / (32768 - SY_VCA_TH))) >> 15) : 0;
+        {   /* HOLD: the VCA's transistors pass nothing below a threshold, so EG2 holds the hit, then it stops */
+            int32_t th = (int32_t)q->hold * 176, e = env;   /* up to 22,352 of 32,768 */
+            if (th) e = env > th ? (int32_t)(((int64_t)(env - th) * (int32_t)(1073741824 / (32768 - th))) >> 15) : 0;
             a1 = (int32_t)(((int64_t)e * (v->gain * (int32_t)q->level / 127)) >> 15);
         }
-#else
-        a1 = (int32_t)(((int64_t)env * (v->gain * (int32_t)q->level / 127)) >> 15);
-#endif
         if (v->e2 >= (uint32_t)(15 * SY_OCT)) a1 = 0;   /* -90 dB: done after this chunk */
 
         /* across the chunk: the steps and the gain glide from where they were */
@@ -298,19 +306,15 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         kup1 = 0x80000000u / r1; kdn1 = 0x80000000u / (65536u - r1);
         kup2 = 0x80000000u / r2; kdn2 = 0x80000000u / (65536u - r2);
         i1 = v->inc1; i2 = v->inc2;
-        fm = m->fm;
+        fm = (int32_t)m->fm + q->xmod;          /* the MODE's and X-MOD, below 1 (Q7) */
+        if (fm > 120) fm = 120;
+        cg = 256 + (int32_t)q->cmos * 1792 / 127;   /* CMOS: x1 .. x8, Q8 */
         for (i = 0; i < n; i++) {
             int32_t s;
             for (j = 0; j < SY_OS; j++) {
-                int32_t o1 = sy_tri(v->ph1 >> 16, r1, kup1, kdn1), o2 = sy_tri(v->ph2 >> 16, r2, kup2, kdn2);
+                int32_t o1 = sy_cmos(sy_tri(v->ph1 >> 16, r1, kup1, kdn1), cg);
+                int32_t o2 = sy_cmos(sy_tri(v->ph2 >> 16, r2, kup2, kdn2), cg);
                 int32_t x, x2, nz = (int32_t)sy_rand(&v->rnd) >> 16;
-#if SY_NOISE_TILT
-                {   /* towards blue: the last sample taken off, in part */
-                    int32_t t = nz - ((v->nzp * SY_NOISE_TILT) >> 8);
-                    v->nzp = nz;
-                    nz = t;
-                }
-#endif
                 uint32_t st2 = i2;
                 if (fm)                         /* OSC1 bends OSC2's rate, never below zero (fm < 1) */
                     st2 = (uint32_t)((int64_t)i2 + (((int64_t)i2 * ((o1 * fm) >> 7)) >> 15));

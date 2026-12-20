@@ -90,6 +90,21 @@ static uint32_t crossings(uint32_t c, int32_t semis, uint32_t from, uint32_t len
     return zc;
 }
 
+
+/* channel c's hit from `from` for `len` frames: the sums of x^2 and of (x[n] - x[n-1])^2 (their ratio: its brightness) */
+static void hit_stats(uint32_t c, uint32_t from, uint32_t len, int64_t *sa, int64_t *sd)
+{
+    uint32_t i, n; int32_t prev = 0;
+    *sa = 0; *sd = 0;
+    quiet();
+    queue_hit(c, 0, 100u);
+    adv(from);
+    for (n = 0; n < len; n += CH) {
+        chunk();
+        for (i = 0; i < CH; i++) { int32_t x = outb[2u * i]; *sa += (int64_t)x * x; *sd += (int64_t)(x - prev) * (x - prev); prev = x; }
+    }
+}
+
 int main(void)
 {
     uint32_t k, i, n, ok_peak = 1, ok_end = 1;
@@ -119,6 +134,50 @@ int main(void)
     S.p[0].note = 57; S.p[0].fine = 50;         /* A3 + 50 cents: 226 Hz */
     n = crossings(0, 0, SR / 10u, SR * 15u / 100u);
     CHECK(n >= 65u && n <= 71u, "TUNE A3 + 50 cents: ~226 Hz (%u, want ~68)", n);
+
+
+    printf("cmos, hold, osc2, x-mod\n");
+    {
+        int64_t a0, d0, a1, d1;
+        load_preset(0, 0);
+        S.p[0].note = 45; S.p[0].sw_dir = 0; S.p[0].width = 127; S.p[0].decay = 100;
+        hit_stats(0, SR / 10u, SR / 10u, &a0, &d0);
+        S.p[0].cmos = 127;
+        hit_stats(0, SR / 10u, SR / 10u, &a1, &d1);
+        CHECK(d1 * 10000 / a1 > d0 * 10000 / a0 * 3 / 2, "CMOS up: a brighter tone (%lld vs %lld per mille)",
+              (long long)(d1 * 10000 / a1), (long long)(d0 * 10000 / a0));
+        S.p[0].cmos = 0;
+        hit_stats(0, SR * 4u / 10u, SR / 5u, &a0, &d0);
+        S.p[0].hold = 100;
+        hit_stats(0, SR * 4u / 10u, SR / 5u, &a1, &d1);
+        CHECK(a1 * 20 < a0, "HOLD: the tail is gone (%lld vs %lld)", (long long)a1, (long long)a0);
+        hit_stats(0, 0, SR / 20u, &a1, &d1);
+        CHECK(a1 > 0, "HOLD: the hit still sounds at first");
+        S.p[0].hold = 0; S.p[0].mode = 1;       /* MODE B: OSC2 heard */
+        n = crossings(0, 0, SR / 10u, SR * 15u / 100u);
+        S.p[0].o2 = 12;
+        k = crossings(0, 0, SR / 10u, SR * 15u / 100u);
+        CHECK(k * 10u >= n * 17u && k * 10u <= n * 23u, "OSC2 +12: an octave up (%u vs %u crossings)", k, n);
+        S.p[0].o2 = 0; S.p[0].mode = 2;        /* MODE C: OSC1 and OSC2 heard, no FM of its own */
+        {   /* X-MOD bends OSC2 by OSC1: new, clangy partials, so the wave is another one */
+            int64_t e0 = 0, ed = 0; uint32_t m2;
+            for (m2 = 0; m2 < 2u; m2++) {
+                S.p[0].xmod = m2 ? 127u : 0u;
+                quiet(); sy_init(7u); queue_hit(0, 0, 100u); adv(SR / 10u);
+                for (n = 0; n < SR / 10u; n += CH) {
+                    chunk();
+                    for (i = 0; i < CH; i++) {
+                        int32_t x = outb[2u * i];
+                        if (!m2) { buf[n + i] = (int16_t)x; e0 += (int64_t)x * x; }
+                        else ed += (int64_t)(x - buf[n + i]) * (x - buf[n + i]);
+                    }
+                }
+            }
+            CHECK(ed * 5 > e0, "X-MOD: another wave (difference %lld%% of the energy)", (long long)(ed * 100 / (e0 ? e0 : 1)));
+            S.p[0].xmod = 0; sy_init(1u);
+        }
+        (void)d0; (void)d1; (void)a0; (void)a1; (void)0;
+    }
 
     printf("presets\n");                        /* every preset sounds, stays in range, ends; written out to hear */
     for (k = 0; k < SY_NPRESET; k++) {
@@ -166,6 +225,22 @@ int main(void)
     CHECK(SYV[1].on, "REC: TRIGGER 2");
     btn(HB_BTN_PLAY); adv(32);
     CHECK(SYV[0].on, "PLAY: TRIGGER 1");
+    btn(HB_BTN_EDIT);
+    CHECK(page == 2, "EDIT again: page 3");
+    sel = 0;
+    enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB2, 2); enc(HB_ENC_KNOB3, -3); enc(HB_ENC_KNOB4, 1);
+    CHECK(S.p[0].cmos == SY_PRESET[0].cmos + 1 && S.p[0].hold == SY_PRESET[0].hold + 2 && S.p[0].o2 == SY_PRESET[0].o2 - 1
+          && S.p[0].xmod == SY_PRESET[0].xmod + 1, "page 3: CMOS, HOLD, OSC2, X-MOD (%u %u %d %u)",
+          S.p[0].cmos, S.p[0].hold, S.p[0].o2, S.p[0].xmod);
+    hb_module.draw(0);
+    btn(HB_BTN_EDIT);
+    CHECK(page == 0, "EDIT a third time: back to page 1");
+    hb_module.midi(0xB0u, CC_CMOS, 127); hb_module.midi(0xB0u, CC_HOLD, 64);
+    hb_module.midi(0xB0u, CC_OSC2, 127); hb_module.midi(0xB0u, CC_XMOD, 10);
+    CHECK(S.p[0].cmos == 127 && S.p[0].hold == 64 && S.p[0].o2 == 24 && S.p[0].xmod == 10, "CCs 14-17: CMOS, HOLD, OSC2, X-MOD");
+    hb_module.midi(0xB0u, CC_OSC2, 0);
+    CHECK(S.p[0].o2 == -24, "CC 16 at 0: OSC2 -24");
+    sel = 1;
     hb_module.ui(HB_EV_KEY_DOWN | 7u, 0); adv(32);
     CHECK(SYV[1].on && SYV[1].semis == 0, "key C4 plays the selected channel at its TUNE (semis %d)", SYV[1].semis);
     enc(HB_ENC_PRESETS, 1);

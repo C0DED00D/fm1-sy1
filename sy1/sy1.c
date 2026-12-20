@@ -30,7 +30,7 @@ static const hb_host_t *H;
 
 /* ---- the patches, and what is saved */
 #define STORE_MAGIC 0x31595353u                 /* "SSY1" */
-#define STORE_VERSION 1u
+#define STORE_VERSION 2u
 typedef struct { uint32_t magic, version; sy_patch_t p[NCH]; uint8_t preset[NCH], pad[2]; } store_t;
 static store_t S;
 
@@ -104,7 +104,7 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
 
 /* the controllers (on MIDI channel 1 or 2, for that channel): 0..127 each, as the knobs */
 enum { CC_LEVEL = 7, CC_MODE = 20, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH, CC_SPEED, CC_DIR, CC_RANGE, CC_LFO_SPEED,
-       CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH };
+       CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH, CC_CMOS = 14, CC_HOLD, CC_OSC2, CC_XMOD };
 
 static int midi_ch(uint32_t st) { uint32_t c = st & 15u; return c < NCH ? (int)c : -1; }
 
@@ -125,6 +125,10 @@ static void set_cc(sy_patch_t *p, uint32_t num, uint32_t v)
     case CC_LFO_WAVE: p->lfo_wave = (uint8_t)(v < 43u ? 0 : v < 85u ? 1 : 2); break;
     case CC_LFO_DEPTH: p->lfo_depth = (uint8_t)v; break;
     case CC_SH: p->sh = v >= 64u; break;
+    case CC_CMOS: p->cmos = (uint8_t)v; break;
+    case CC_HOLD: p->hold = (uint8_t)v; break;
+    case CC_OSC2: p->o2 = (int8_t)((int32_t)v * 48 / 127 - 24); break;
+    case CC_XMOD: p->xmod = (uint8_t)v; break;
     default: return;
     }
     dirty = 1;
@@ -182,27 +186,31 @@ static void encoder(uint32_t id, int32_t d)
         return;
     }
     case HB_ENC_ALGORITHM:
-        if (!page) p->mode = (uint8_t)clampi(p->mode + (d > 0 ? 1 : -1), 0, 5);
+        if (page != 1u) p->mode = (uint8_t)clampi(p->mode + (d > 0 ? 1 : -1), 0, 5);
         else p->sw_dir = (int8_t)clampi(p->sw_dir + (d > 0 ? 1 : -1), -1, 1);
         break;
     case HB_ENC_SELECT:
-        if (!page) p->fine = (int8_t)clampi(p->fine + d, -50, 50);
+        if (page != 1u) p->fine = (int8_t)clampi(p->fine + d, -50, 50);
         else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + (d > 0 ? 1 : -1), 0, 2);
         break;
     case HB_ENC_KNOB1:
         if (!page) p->note = (uint8_t)clampi(p->note + (d > 0 ? 1 : -1), 24, 96);
+        else if (page == 2u) p->cmos = (uint8_t)clampi(p->cmos + step, 0, 127);
         else p->sw_speed = (uint8_t)clampi(p->sw_speed + step, 0, 127);
         break;
     case HB_ENC_KNOB2:
         if (!page) p->decay = (uint8_t)clampi(p->decay + step, 0, 127);
+        else if (page == 2u) p->hold = (uint8_t)clampi(p->hold + step, 0, 127);
         else p->sw_range = (uint8_t)clampi(p->sw_range + step, 0, 127);
         break;
     case HB_ENC_KNOB3:
         if (!page) p->width = (uint8_t)clampi(p->width + step, 0, 127);
+        else if (page == 2u) p->o2 = (int8_t)clampi(p->o2 + (d > 0 ? 1 : -1), -24, 24);
         else p->lfo_speed = (uint8_t)clampi(p->lfo_speed + step, 0, 127);
         break;
     case HB_ENC_KNOB4:
         if (!page) p->level = (uint8_t)clampi(p->level + step, 0, 127);
+        else if (page == 2u) p->xmod = (uint8_t)clampi(p->xmod + step, 0, 127);
         else p->lfo_depth = (uint8_t)clampi(p->lfo_depth + step, 0, 127);
         break;
     default: return;
@@ -224,7 +232,7 @@ static void button(uint32_t id, uint32_t down)
     case HB_BTN_PLAY: queue_hit(0, 0, 100u); break;           /* TRIGGER 1 */
     case HB_BTN_REC: queue_hit(1, 0, 100u); break;            /* TRIGGER 2 */
     case HB_BTN_SEL: sel ^= 1u; dirty = 1; break;
-    case HB_BTN_EDIT: page ^= 1u; dirty = 1; break;
+    case HB_BTN_EDIT: page = (uint8_t)(page < 2u ? page + 1u : 0u); dirty = 1; break;   /* P1, P2, P3 */
     case HB_BTN_FX: S.p[sel].sh ^= 1u; dirty = 1; break;      /* S&H */
     case HB_BTN_OCT_DOWN: if (oct) oct--; dirty = 1; break;
     case HB_BTN_OCT_UP: if (oct < 4u) oct++; dirty = 1; break;
@@ -301,18 +309,26 @@ static void draw(uint32_t full)
     if (dirty || full || (msg && now >= msg_until)) {
         if (msg && now >= msg_until) msg = 0;
         dirty = 0;
-        q = put(v, "CH "); q = put_num(q, (int32_t)sel + 1, 0); q = put(q, page ? "  P2" : "  P1");
+        q = put(v, "CH "); q = put_num(q, (int32_t)sel + 1, 0); q = put(q, page == 2u ? "  P3" : page ? "  P2" : "  P1");
         line(0, 0, "SY1", v, 0xFFFFu, C_HEAD, full);
         line(1, 24, "PRESET", msg ? msg : SY_PRESET[S.preset[sel]].name, C_INK, C_BG, full);
-        if (!page) {
+        if (page != 1u) {
             v[0] = (char)('A' + p->mode); v[1] = 0;
             line(2, 48, "MODE", v, C_INK, C_BG, full);
             q = put_num(v, p->fine, 1); put(q, " CT");
             line(3, 68, "FINE", v, C_INK, C_BG, full);
+        }
+        if (!page) {
             put_note(v, p->note);          line(4, 96, "TUNE", v, C_INK, C_BG, full);
             put_num(v, p->decay, 0);       line(5, 116, "DECAY", v, C_INK, C_BG, full);
             put_num(v, p->width, 0);       line(6, 136, "WIDTH", v, C_INK, C_BG, full);
             put_num(v, p->level, 0);       line(7, 156, "LEVEL", v, C_INK, C_BG, full);
+        } else if (page == 2u) {
+            put_num(v, p->cmos, 0);        line(4, 96, "CMOS", v, C_INK, C_BG, full);
+            put_num(v, p->hold, 0);        line(5, 116, "HOLD", v, C_INK, C_BG, full);
+            q = put_num(v, p->o2, 1); put(q, " ST");
+            line(6, 136, "OSC2", v, C_INK, C_BG, full);
+            put_num(v, p->xmod, 0);        line(7, 156, "X-MOD", v, C_INK, C_BG, full);
         } else {
             line(2, 48, "SWEEP", DIR[p->sw_dir + 1], C_INK, C_BG, full);
             line(3, 68, "LFO WAVE", WAVE[p->lfo_wave < 3u ? p->lfo_wave : 0], C_INK, C_BG, full);
@@ -341,7 +357,7 @@ static void draw(uint32_t full)
         H->led(c ? HB_BTN_REC : HB_BTN_PLAY, now - trig_ms[c] < 80u);
     }
     H->led(HB_BTN_SEL, sel);
-    H->led(HB_BTN_EDIT, page);
+    H->led(HB_BTN_EDIT, page != 0u);
     H->led(HB_BTN_FX, p->sh);
     H->led(HB_BTN_LFO, p->lfo_wave && (int32_t)SYV[sel].lfo < 0);
     (void)func;
@@ -365,6 +381,7 @@ static int init(const hb_host_t *h)
         if (p->lfo_wave > 2u) p->lfo_wave = 0;
         if (p->note < 24u || p->note > 96u) p->note = 60;
         if (p->fine < -50 || p->fine > 50) p->fine = 0;
+        if (p->o2 < -24 || p->o2 > 24) p->o2 = 0;
         if (S.preset[c] >= SY_NPRESET) S.preset[c] = 0;
     }
     sy_init(H->rand ? H->rand() : 0x5EED1u);    /* each power-on its own component spread */
