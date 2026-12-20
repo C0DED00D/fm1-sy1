@@ -1,0 +1,8 @@
+# build output
+fw/build/
+out/
+# copied in from sy1/ by tools/fw_build.sh
+fw/app/sy1/
+# M-VAVE's SDK: clone it here (see README)
+third_party/
+__pycache__/
