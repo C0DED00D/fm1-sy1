@@ -27,7 +27,9 @@ How the sound is made: [sy1/voice.h](sy1/voice.h).
 - **SAVE:** keeps both channels' settings through power-offs.
 
 Presets: TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM, UFO. A first start has KICK on
-channel 1 and SNARE on channel 2.
+channel 1 and SNARE on channel 2. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a
+real Pearl SY-1 (the raw one-shots in MusicRadar's free retro drum machine pack, whose SY-1 settings are not
+published), by their spectrum over the first half second; the rest are set by ear.
 
 ## MIDI
 

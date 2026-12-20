@@ -28,6 +28,9 @@
 
 #define SY_NV   2u                              /* voices: the SY-1's two channels */
 #define SY_OS   2u                              /* oversampling */
+#ifndef SY_DRIVE
+#define SY_DRIVE 2                              /* into the soft clip: x2 gives the overtones the real SY-1 has */
+#endif
 #define SY_OCT  65536                           /* one octave, Q16 */
 
 typedef struct {
@@ -47,18 +50,19 @@ typedef struct {
     uint8_t level;                              /* 0..127 */
 } sy_patch_t;
 
-/* the presets: starting points, to be tuned by ear against the hardware (PRESETS steps through them) */
+/* the presets (PRESETS steps through them). KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a
+ * real SY-1 (MusicRadar's free retro drum machine pack, raw one-shots; their settings unknown); the rest by ear */
 static const sy_patch_t SY_PRESET[] = {
     /* name       mode note fine dec wid speed dir range lfo wave depth sh lvl */
-    {"TOM",        0,  45,  0,  85, 70,  50,  -1,  30,   0,  0,   0,  0, 110},
-    {"KICK",       0,  33,  0,  80, 40,  30,  -1,  45,   0,  0,   0,  0, 120},
-    {"ZAP",        0,  72,  0,  70, 90,  35,  -1, 100,   0,  0,   0,  0, 100},
+    {"TOM",        0,  34,  0,  90, 127,  82,  -1,  56,   0,  0,   0,  0, 110},
+    {"KICK",       0,  26,  0,  82, 127,  75,  -1, 107,   0,  0,   0,  0, 120},
+    {"ZAP",        0,  45,  0,  59, 100,  43,  -1,  74,   0,  0,   0,  0, 100},
     {"BOING",      1,  50,  0,  95, 70,  70,   1,  25,  60,  2,  10,  0, 105},
-    {"METAL",      2,  70,  0,  75, 100,  0,   0,   0,   0,  0,   0,  0, 100},
-    {"DROP",       3,  60,  0,  90, 80,  60,  -1,  20,   0,  0,   0,  0, 105},
+    {"METAL",      2,  96,  0,  85, 127,  75,  -1,  37,   0,  0,   0,  0, 100},
+    {"DROP",       3,  47,  0,  86, 114,  84,  -1,   0,   0,  0,   0,  0, 105},
     {"LASER",      4,  64,  0,  80, 85,  55,  -1,  70,   0,  0,   0,  0,  95},
-    {"HAT",        5,  60,  0,  35, 118,  0,   0,   0,   0,  0,   0,  0, 100},
-    {"SNARE",      5,  60,  0,  60, 90,   0,   0,   0,   0,  0,   0,  0, 105},
+    {"HAT",        5,  37,  0,  51, 127,  28,  -1,  58,   0,  0,   0,  0, 100},
+    {"SNARE",      5,  31,  0,  85, 127,   0,  -1,  57,   0,  0,   0,  0, 105},
     {"RANDOM",     0,  60,  0,  60, 80,   0,   0,   0,   0,  0,  60,  1, 100},
     {"UFO",        1,  55,  0, 115, 90,  90,   1,  15,  75,  1,  30,  0, 100},
 };
@@ -87,12 +91,12 @@ static const uint32_t SY_EXP2[65] CB_AUDIO_DATA = {   /* 2^(i/64) x 65536 */
 #define SY_INC0   170582                        /* log2 of the 88.2 kHz phase step at MIDI note 0, less 16 (pow2 is Q16) */
 #define SY_CV_MAX 737696                        /* 20 kHz */
 #define SY_FC_MIN 215651                        /* 80 Hz */
-#define SY_FC_MAX 727735                        /* 18 kHz */
+#define SY_FC_MAX 737696                        /* 20 kHz */
 #define SY_SPREAD 71490                         /* the second pole: x 2.13 (47k / 100k, 1 nF / 2 nF) */
 #define SY_R2_0   (-47884)                      /* EG2: log2 of its rate (octaves a chunk) at 6 ms */
 #define SY_R2_K   570344                        /* .. down by log2(2.5 s / 6 ms) over the knob */
-#define SY_R1_0   17652                         /* EG1 (sweep): 3 ms */
-#define SY_R1_K   614782                        /* .. 2 s */
+#define SY_R1_0   (-134518)                     /* EG1 (sweep): 15 ms .. (slower than the first build: */
+#define SY_R1_K   528148                        /* .. 4 s     real SY-1 kicks drop 2 octaves over ~100 ms) */
 #define SY_LFO_0  212965                        /* the LFO's phase step a chunk at 0.4 Hz, as pow2's argument */
 #define SY_LFO_K  456510                        /* .. x 125: 50 Hz */
 #define SY_TWO_PI 411775                        /* 2 pi, Q16 */
@@ -102,6 +106,7 @@ typedef struct {
     const sy_patch_t *q;                        /* its channel's patch, read live */
     uint32_t ph1, ph2, inc1, inc2;              /* the VCOs: phases and their steps at the end of the last chunk */
     int32_t y1, y2;                             /* the filter's poles */
+    int32_t z[7];                               /* the last 88.2 kHz samples, for the half-band down-sampler */
     int32_t a;                                  /* the VCA's gain at the end of the last chunk (Q15) */
     uint32_t e1, e2;                            /* EG1 (sweep), EG2 (decay): attenuation, Q16 octaves */
     int32_t semis;                              /* the key's offset from TUNE */
@@ -186,7 +191,11 @@ static void sy_init(uint32_t seed)
 static CB_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint32_t vel, uint32_t age)
 {
     sy_voice_t *v = &SYV[k < SY_NV ? k : 0];
-    if (!v->on) { v->a = 0; v->y1 = v->y2 = 0; v->inc1 = v->inc2 = 0; }   /* else: on from where it is, no click */
+    if (!v->on) {                               /* else: on from where it is, no click */
+        uint32_t i;
+        v->a = 0; v->y1 = v->y2 = 0; v->inc1 = v->inc2 = 0;
+        for (i = 0; i < 7u; i++) v->z[i] = 0;
+    }
     v->q = q;
     v->semis = semis < -60 ? -60 : semis > 60 ? 60 : semis;
     v->e1 = v->e2 = 0;
@@ -217,7 +226,7 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         const sy_patch_t *q;
         const sy_mode_t *m;
         int32_t env, cv, mod, cut, g1, g2, a1, da, di1, di2, fm, note, r1r, r2r;
-        uint32_t i1, i2, r1, kup1, kdn1, r2, kup2, kdn2, i1n, i2n;
+        uint32_t i1, i2, r1, kup1, kdn1, r2, kup2, kdn2, i1n, i2n, k2;
         if (!v->on) continue;
         q = v->q;
         m = &SY_MODE[q->mode < 6u ? q->mode : 0];
@@ -256,8 +265,9 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         i1n = sy_inc(cv + m->c1 * (SY_OCT / 1200));
         i2n = sy_inc(cv + (m->c2 * (SY_OCT / 1200)) + v->tol_c2);
         if (!v->inc1) { v->inc1 = i1n; v->inc2 = i2n; }   /* a voice from silence: no glide in */
-        cut = SY_FC_MIN + (int32_t)(((int64_t)q->width * (15 * SY_OCT / 2 / 127)
-                                     * (8192 + ((int64_t)env * 3 >> 2))) >> 15) + m->cut;
+        /* WIDTH: up to 8.2 octaves over 80 Hz at the hit, half of it as the hit dies away */
+        cut = SY_FC_MIN + (int32_t)(((int64_t)q->width * (41 * SY_OCT / 5 / 127)
+                                     * (16384 + ((int64_t)env >> 1))) >> 15) + m->cut;
         g1 = sy_pole(cut);
         g2 = sy_pole(cut + SY_SPREAD + v->tol_spread);
         a1 = (int32_t)(((int64_t)env * (v->gain * (int32_t)q->level / 127)) >> 15);
@@ -274,7 +284,7 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         i1 = v->inc1; i2 = v->inc2;
         fm = m->fm;
         for (i = 0; i < n; i++) {
-            int32_t acc = 0, s;
+            int32_t s;
             for (j = 0; j < SY_OS; j++) {
                 int32_t o1 = sy_tri(v->ph1 >> 16, r1, kup1, kdn1), o2 = sy_tri(v->ph2 >> 16, r2, kup2, kdn2);
                 int32_t x, x2, nz = (int32_t)sy_rand(&v->rnd) >> 16;
@@ -285,15 +295,18 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
                 v->ph2 += st2;
                 i1 += (uint32_t)(di1 * 16);
                 i2 += (uint32_t)(di2 * 16);
-                x = (o1 * m->l1 + o2 * m->l2 + nz * m->ln) >> 7;
+                x = ((o1 * m->l1 + o2 * m->l2 + nz * m->ln) >> 7) * SY_DRIVE;
                 x = x > 32767 ? 32767 : x < -32767 ? -32767 : x;
                 x2 = (x * x) >> 15;             /* the inverters' soft clip: 1.5 x - 0.5 x^3 */
                 x = (3 * x - ((x * x2) >> 15)) >> 1;
                 v->y1 += (g1 * (x - v->y1)) >> 15;
                 v->y2 += (g2 * (v->y1 - v->y2)) >> 15;
-                acc += v->y2;
+                for (k2 = 6; k2; k2--) v->z[k2] = v->z[k2 - 1];
+                v->z[0] = v->y2;
             }
-            s = acc / (int32_t)SY_OS;           /* back to 44.1 kHz (the poles above already rolled off the top) */
+            /* back to 44.1 kHz through a 7-tap half-band (-1 0 9 16 9 0 -1) / 32: flat to ~15 kHz, where the old
+             * pair average lost 7 dB at 16 kHz and dulled the noise */
+            s = (9 * (v->z[2] + v->z[4]) + 16 * v->z[3] - v->z[0] - v->z[6]) >> 5;
             s = (s * v->a) >> 15;
             v->a += da;
             out[i] += s;

@@ -109,10 +109,11 @@ int main(void)
     CHECK(cb_midi_fast(0x92u, 60, 100, (uint32_t)T) == 0, "MIDI channel 3: not taken");
     CHECK(cb_midi_fast(0x80u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x90u, 60, 0, (uint32_t)T) == 0, "note offs: not taken");
 
-    printf("tuning\n");                         /* TOM on channel 1: 110 Hz at C4, an octave up at C5; FINE moves it */
+    printf("tuning\n");                         /* A2 with no sweep: 110 Hz at C4, an octave up at C5; FINE moves it */
     load_preset(0, 0);
+    S.p[0].note = 45; S.p[0].sw_dir = 0; S.p[0].fine = 0;
     n = crossings(0, 0, SR / 10u, SR * 15u / 100u);
-    CHECK(n >= 31u && n <= 35u, "TOM plays 110 Hz at C4 (%u crossings in 150 ms, want ~33)", n);
+    CHECK(n >= 31u && n <= 35u, "TUNE A2 plays 110 Hz at C4 (%u crossings in 150 ms, want ~33)", n);
     n = crossings(0, 12, SR / 10u, SR * 15u / 100u);
     CHECK(n >= 63u && n <= 69u, "and 220 Hz at C5 (%u, want ~66)", n);
     S.p[0].note = 57; S.p[0].fine = 50;         /* A3 + 50 cents: 226 Hz */
@@ -147,16 +148,16 @@ int main(void)
     quiet();
     sel = 0; page = 0; load_preset(0, 0); load_preset(1, 8);
     enc(HB_ENC_KNOB2, 5);
-    CHECK(S.p[0].decay == 100, "KNOB2: DECAY up, a fast turn x3 (85 -> %u)", S.p[0].decay);
+    CHECK(S.p[0].decay == SY_PRESET[0].decay + 15, "KNOB2: DECAY up, a fast turn x3 (%u)", S.p[0].decay);
     enc(HB_ENC_ALGORITHM, 1);
     CHECK(S.p[0].mode == 1, "ALGORITHM: MODE A -> B (%u)", S.p[0].mode);
     btn(HB_BTN_SEL);
     CHECK(sel == 1, "SEL: channel 2");
     enc(HB_ENC_KNOB3, -1);
-    CHECK(S.p[1].width == 89 && S.p[0].width == 70, "KNOB3 edits channel 2's WIDTH only (%u, %u)", S.p[1].width, S.p[0].width);
+    CHECK(S.p[1].width == SY_PRESET[8].width - 1 && S.p[0].width == SY_PRESET[0].width, "KNOB3 edits channel 2's WIDTH only (%u, %u)", S.p[1].width, S.p[0].width);
     btn(HB_BTN_EDIT);
     enc(HB_ENC_ALGORITHM, 1);
-    CHECK(page == 1 && S.p[1].sw_dir == 1, "EDIT: page 2, ALGORITHM: SWEEP up (%d)", S.p[1].sw_dir);
+    CHECK(page == 1 && S.p[1].sw_dir == SY_PRESET[8].sw_dir + 1, "EDIT: page 2, ALGORITHM: SWEEP one step up (%d)", S.p[1].sw_dir);
     enc(HB_ENC_SELECT, 2);
     CHECK(S.p[1].lfo_wave == 1, "SELECT: LFO wave (%u)", S.p[1].lfo_wave);
     btn(HB_BTN_FX);
