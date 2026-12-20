@@ -28,6 +28,12 @@
 
 #define SY_NV   2u                              /* voices: the SY-1's two channels */
 #define SY_OS   2u                              /* oversampling */
+#ifndef SY_VCA_TH
+#define SY_VCA_TH 0                             /* the VCA's cut-off, Q15 of EG2: below it the hit is silent */
+#endif
+#ifndef SY_NOISE_TILT
+#define SY_NOISE_TILT 0                         /* the noise's tilt to the top, Q8 (0: white) */
+#endif
 #ifndef SY_DRIVE
 #define SY_DRIVE 2                              /* into the soft clip: x2 gives the overtones the real SY-1 has */
 #endif
@@ -50,19 +56,21 @@ typedef struct {
     uint8_t level;                              /* 0..127 */
 } sy_patch_t;
 
-/* the presets (PRESETS steps through them). KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a
- * real SY-1 (MusicRadar's free retro drum machine pack, raw one-shots; their settings unknown); the rest by ear */
+/* the presets (PRESETS steps through them). KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are each fitted to one recording
+ * of a real SY-1 (MusicRadar's free retro drum machine pack, raw one-shots; their settings unknown): Kick01, Tom02, Snr01,
+ * ClHat, Perc04, Perc01, Perc02, by spectrum over the first half second and, for the tones, start and end pitch. The rest
+ * by ear */
 static const sy_patch_t SY_PRESET[] = {
     /* name       mode note fine dec wid speed dir range lfo wave depth sh lvl */
-    {"TOM",        0,  34,  0,  90, 127,  82,  -1,  56,   0,  0,   0,  0, 110},
-    {"KICK",       0,  26,  0,  82, 127,  75,  -1, 107,   0,  0,   0,  0, 120},
-    {"ZAP",        0,  45,  0,  59, 100,  43,  -1,  74,   0,  0,   0,  0, 100},
+    {"TOM",        0,  38,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110},
+    {"KICK",       0,  27,  0,  82,  82,  74,  -1,  78,   0,  0,   0,  0, 120},
+    {"ZAP",        1,  40,  0,  57, 127,  53,  -1, 127,   0,  0,   0,  0, 100},
     {"BOING",      1,  50,  0,  95, 70,  70,   1,  25,  60,  2,  10,  0, 105},
-    {"METAL",      2,  96,  0,  85, 127,  75,  -1,  37,   0,  0,   0,  0, 100},
-    {"DROP",       3,  47,  0,  86, 114,  84,  -1,   0,   0,  0,   0,  0, 105},
+    {"METAL",      0,  94,  0,  89, 127,   3,  -1,   3,   0,  0,   0,  0, 100},
+    {"DROP",       3,  51,  0,  87,  76, 105,  -1,  23,   0,  0,   0,  0, 105},
     {"LASER",      4,  64,  0,  80, 85,  55,  -1,  70,   0,  0,   0,  0,  95},
-    {"HAT",        5,  37,  0,  51, 127,  28,  -1,  58,   0,  0,   0,  0, 100},
-    {"SNARE",      5,  31,  0,  85, 127,   0,  -1,  57,   0,  0,   0,  0, 105},
+    {"HAT",        5,  46,  0,  51, 127,  28,  -1,  44,   0,  0,   0,  0, 100},
+    {"SNARE",      5,  25,  0,  86, 127,   0,  -1,  57,   0,  0,   0,  0, 105},
     {"RANDOM",     0,  60,  0,  60, 80,   0,   0,   0,   0,  0,  60,  1, 100},
     {"UFO",        1,  55,  0, 115, 90,  90,   1,  15,  75,  1,  30,  0, 100},
 };
@@ -107,6 +115,7 @@ typedef struct {
     uint32_t ph1, ph2, inc1, inc2;              /* the VCOs: phases and their steps at the end of the last chunk */
     int32_t y1, y2;                             /* the filter's poles */
     int32_t z[7];                               /* the last 88.2 kHz samples, for the half-band down-sampler */
+    int32_t nzp;                                /* the last noise sample (the tilt) */
     int32_t a;                                  /* the VCA's gain at the end of the last chunk (Q15) */
     uint32_t e1, e2;                            /* EG1 (sweep), EG2 (decay): attenuation, Q16 octaves */
     int32_t semis;                              /* the key's offset from TUNE */
@@ -270,7 +279,14 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
                                      * (16384 + ((int64_t)env >> 1))) >> 15) + m->cut;
         g1 = sy_pole(cut);
         g2 = sy_pole(cut + SY_SPREAD + v->tol_spread);
+#if SY_VCA_TH
+        {   /* the VCA's transistors pass nothing below a threshold: EG2 holds, then the hit stops */
+            int32_t e = env > SY_VCA_TH ? (int32_t)(((int64_t)(env - SY_VCA_TH) * (int32_t)(1073741824 / (32768 - SY_VCA_TH))) >> 15) : 0;
+            a1 = (int32_t)(((int64_t)e * (v->gain * (int32_t)q->level / 127)) >> 15);
+        }
+#else
         a1 = (int32_t)(((int64_t)env * (v->gain * (int32_t)q->level / 127)) >> 15);
+#endif
         if (v->e2 >= (uint32_t)(15 * SY_OCT)) a1 = 0;   /* -90 dB: done after this chunk */
 
         /* across the chunk: the steps and the gain glide from where they were */
@@ -288,6 +304,13 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
             for (j = 0; j < SY_OS; j++) {
                 int32_t o1 = sy_tri(v->ph1 >> 16, r1, kup1, kdn1), o2 = sy_tri(v->ph2 >> 16, r2, kup2, kdn2);
                 int32_t x, x2, nz = (int32_t)sy_rand(&v->rnd) >> 16;
+#if SY_NOISE_TILT
+                {   /* towards blue: the last sample taken off, in part */
+                    int32_t t = nz - ((v->nzp * SY_NOISE_TILT) >> 8);
+                    v->nzp = nz;
+                    nz = t;
+                }
+#endif
                 uint32_t st2 = i2;
                 if (fm)                         /* OSC1 bends OSC2's rate, never below zero (fm < 1) */
                     st2 = (uint32_t)((int64_t)i2 + (((int64_t)i2 * ((o1 * fm) >> 7)) >> 15));
