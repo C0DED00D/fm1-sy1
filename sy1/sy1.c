@@ -84,6 +84,7 @@ static int32_t sq_left, sq_len;                 /* frames (Q8) to the next step,
 static uint32_t ck_cnt, ck_since = SR, ck_iv = 1837u * 256u, ck_armed;   /* the external clock */
 static int32_t ck_wait = -1;                    /* frames (Q8) to a swung step under the external clock */
 static uint32_t ck_pend;                        /* ... and that step */
+static uint8_t ck_resume = 0xFF;                /* where FC stopped, for FB */
 
 /* ---- the panel */
 static uint8_t sel, page, func, rec, acc_mode;
@@ -105,6 +106,19 @@ static void queue_hit(uint32_t t, int32_t semis, uint32_t vel)
 
 /* ================================================================ the sound */
 
+#ifdef SY_TRACE
+/* the test build: every strike, with its frame, for the emulator's memory dump (tools/emu_suite.py) */
+#define TR_N 4096u
+volatile uint32_t sy_trace[2u * TR_N] __attribute__((used));
+volatile uint32_t sy_trace_n __attribute__((used));
+volatile uint32_t sy_load_max __attribute__((used));   /* render()'s worst share of a block, per mille */
+static uint32_t tr_frame, tr_src;
+#define TRACE(t, vel, semis) do { uint32_t i_ = sy_trace_n % TR_N; sy_trace[2u * i_] = tr_frame; \
+    sy_trace[2u * i_ + 1u] = (t) | ((vel) << 8) | (((uint32_t)(semis) & 0xFFu) << 16) | (tr_src << 24); sy_trace_n++; } while (0)
+#else
+#define TRACE(t, vel, semis) do {} while (0)
+#endif
+
 /* track t struck: its own voice, from where it is; VOICES: the quietest other voice fades if too many sound */
 static CB_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
 {
@@ -121,6 +135,7 @@ static CB_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
     if (t == T_CH) sy_fade(T_OH);
 #endif
     sy_hit(t, &S.p[t], semis, vel ? vel : 1u, ++ages);
+    TRACE(t, vel, semis);
     trig[t] = 1;
 }
 
@@ -132,6 +147,9 @@ static CB_AUDIO void play_step(uint32_t s)
     for (t = 0; t < NT; t++) {
         if (!(p->on[t] & bit) || (S.mute >> t & 1u)) continue;
         if ((rec_skip >> t & 1u) && rec_skip_step == s) { rec_skip &= (uint16_t)~(1u << t); continue; }
+#ifdef SY_TRACE
+        tr_src = 2u;
+#endif
         strike(t, 0, (p->acc[t] & bit) ? VEL_ACC : VEL_STEP);
     }
     step_now = (uint8_t)s;
@@ -187,9 +205,12 @@ static CB_AUDIO void seq_chunk(uint32_t f0)
                 else ck_pend = n;               /* SWING: the second 16th of a pair, later */
             }
             break;
-        case 0xFAu: seq_stop(); ck_armed = 1; ext_clock = 1; ck_since = 0; break;
-        case 0xFBu: ck_armed = 0; playing = 1; ck_cnt = 0; ext_clock = 1; ck_since = 0; break;
-        case 0xFCu: ck_armed = 0; seq_stop(); break;
+        case 0xFAu: seq_stop(); ck_resume = 0xFF; ck_armed = 1; ext_clock = 1; ck_since = 0; break;
+        case 0xFBu:                             /* continue: the step after the one FC stopped on */
+            ck_armed = 0; ext_clock = 1; ck_since = 0;
+            if (!playing) { playing = 1; step_now = ck_resume; ck_cnt = 0; }
+            break;
+        case 0xFCu: ck_armed = 0; if (playing) ck_resume = step_now; seq_stop(); break;
         default: break;
         }
         cq_r++;
@@ -233,8 +254,15 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
     uint32_t f0 = fr;
     fr += n;
 #endif
+#ifdef SY_TRACE
+    uint32_t lt0 = H->ticks();
+    tr_frame = f0; tr_src = 0;
+#endif
     while (hq_r != hq_w) { const hit_t *h = &hq[hq_r % HQ]; strike(h->t, h->semis, h->vel); hq_r++; }
     for (c = 0; c + CH <= n; c += CH) {
+#ifdef SY_TRACE
+        tr_frame = f0 + c; tr_src = 1;
+#endif
         while (fq_r != fq_w) {                  /* MIDI notes due in this chunk (or late) */
             const hit_t *f = &fq[fq_r % HQ];
             int32_t d = (int32_t)(f->due - (f0 + c));
@@ -242,6 +270,9 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
             if (d > -(int32_t)FQ_STALE) strike(f->t, f->semis, f->vel);
             fq_r++;
         }
+#ifdef SY_TRACE
+        tr_src = 2;
+#endif
         seq_chunk(f0 + c);
         for (i = 0; i < CH; i++) { mono[i] = 0; __asm__ volatile("" ::: "memory"); }   /* no memset call */
         sy_chunk(mono, CH);
@@ -254,6 +285,12 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
             out[2u * (c + i) + 1u] += x;
         }
     }
+#ifdef SY_TRACE
+    {
+        uint32_t pm = (H->ticks() - lt0) * 1000u / (n * 544u);
+        if (pm > sy_load_max && f0 > 44100u) sy_load_max = pm;   /* (not the first second: the boot) */
+    }
+#endif
 #ifdef SY_STRESS
     {   /* TIMER4: 24 MHz; a block of n frames lasts n * 24e6 / 44118 ticks */
         uint32_t pm = (H->ticks() - lt0) * 1000u / (n * 544u);
@@ -386,9 +423,9 @@ static void kit_defaults(void)
 static void encoder(uint32_t id, int32_t d)
 {
     sy_patch_t *p = &S.p[sel];
-    int32_t a = d < 0 ? -d : d, step = a > 2 ? d * 3 : d, one = d > 0 ? 1 : -1;   /* fast turns go further */
+    int32_t a = d < 0 ? -d : d, step = a > 2 ? d * 3 : d;   /* (the host gathers clicks: fast turns go further) */
     if (id == HB_ENC_PRESETS) {                 /* a sound into the selected track */
-        int32_t i = (int32_t)S.preset[sel] + one;
+        int32_t i = (int32_t)S.preset[sel] + d;
         while (i < 0) i += (int32_t)SY_NPRESET;
         load_preset(sel, (uint32_t)i);
         if (!playing) queue_hit(sel, 0, 100u);  /* heard at once */
@@ -397,11 +434,11 @@ static void encoder(uint32_t id, int32_t d)
     if (page == 3u) {                           /* the sequencer */
         switch (id) {
         case HB_ENC_ALGORITHM: {
-            uint32_t n = (uint32_t)clampi((int32_t)(next_pat < NPAT ? next_pat : S.cur) + one, 0, NPAT - 1u);
+            uint32_t n = (uint32_t)clampi((int32_t)(next_pat < NPAT ? next_pat : S.cur) + d, 0, NPAT - 1u);
             if (playing) next_pat = (uint8_t)n; else S.cur = (uint8_t)n;
             break;
         }
-        case HB_ENC_SELECT: sel = (uint8_t)clampi((int32_t)sel + one, 0, NT - 1u); break;
+        case HB_ENC_SELECT: sel = (uint8_t)clampi((int32_t)sel + d, 0, NT - 1u); break;
         case HB_ENC_KNOB1: S.tempo = (uint8_t)clampi(S.tempo + step, 40, 240); break;
         case HB_ENC_KNOB2: S.swing = (uint8_t)clampi(S.swing + d, 50, 75); break;
         case HB_ENC_KNOB3: S.len = (uint8_t)clampi(S.len + d, 1, NS); break;
@@ -413,15 +450,15 @@ static void encoder(uint32_t id, int32_t d)
     }
     switch (id) {
     case HB_ENC_ALGORITHM:
-        if (page != 1u) p->mode = (uint8_t)clampi(p->mode + one, 0, 5);
-        else p->sw_dir = (int8_t)clampi(p->sw_dir + one, -1, 1);
+        if (page != 1u) p->mode = (uint8_t)clampi(p->mode + d, 0, 5);
+        else p->sw_dir = (int8_t)clampi(p->sw_dir + d, -1, 1);
         break;
     case HB_ENC_SELECT:
         if (page != 1u) p->fine = (int8_t)clampi(p->fine + d, -50, 50);
-        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + one, 0, 2);
+        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + d, 0, 2);
         break;
     case HB_ENC_KNOB1:
-        if (!page) p->note = (uint8_t)clampi(p->note + one, 24, 96);
+        if (!page) p->note = (uint8_t)clampi(p->note + d, 24, 96);   /* a semitone a click */
         else if (page == 2u) p->cmos = (uint8_t)clampi(p->cmos + step, 0, 127);
         else p->sw_speed = (uint8_t)clampi(p->sw_speed + step, 0, 127);
         break;
@@ -432,7 +469,7 @@ static void encoder(uint32_t id, int32_t d)
         break;
     case HB_ENC_KNOB3:
         if (!page) p->width = (uint8_t)clampi(p->width + step, 0, 127);
-        else if (page == 2u) p->o2 = (int8_t)clampi(p->o2 + one, -24, 24);
+        else if (page == 2u) p->o2 = (int8_t)clampi(p->o2 + d, -24, 24);
         else p->lfo_speed = (uint8_t)clampi(p->lfo_speed + step, 0, 127);
         break;
     case HB_ENC_KNOB4:
@@ -574,27 +611,37 @@ static char *put_note(char *q, uint32_t note)
 static int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
 /* what is on the screen now: only a change is drawn */
-static uint32_t row_shown[NT];
+static uint32_t row_shown[NT], name_shown[NT];
 static char head_shown[40], info_shown[4][48];
 static uint8_t ph_shown = 0xFE;
 
-static void draw_row(uint32_t t, uint32_t fl)
+/* a track's name: a small piece of its own, so that a hit's flash sends 1.4 KB to the screen, not a whole row */
+static void draw_name(uint32_t t, uint32_t fl)
+{
+    uint32_t muted = S.mute >> t & 1u;
+    uint16_t bg = t == sel ? C_SEL : C_BG;
+    H->cv_begin(X_GRID, H_TRK, bg);
+    if (t == sel) H->cv_rect(0, 0, 4, H_TRK, C_HEAD);
+    if (fl) H->cv_rect(6, 1, 34, H_TRK - 2, C_ACT);
+    H->cv_text(9, 1, 0, TNAME[t], fl ? 0xFFFFu : muted ? C_DIM : C_INK);
+    H->cv_blit(0, Y_TRK + (int32_t)t * H_TRK);
+}
+
+/* a track's 16 steps */
+static void draw_steps(uint32_t t)
 {
     const pat_t *p = &S.pat[S.cur];
     uint32_t s, len = S.len ? S.len : NS, muted = S.mute >> t & 1u;
     uint16_t bg = t == sel ? C_SEL : C_BG;
-    H->cv_begin(240, H_TRK, bg);
-    if (t == sel) H->cv_rect(0, 0, 4, H_TRK, C_HEAD);
-    if (fl) H->cv_rect(6, 1, 34, H_TRK - 2, C_ACT);
-    H->cv_text(9, 1, 0, TNAME[t], fl ? 0xFFFFu : muted ? C_DIM : C_INK);
+    H->cv_begin(240 - X_GRID, H_TRK, bg);
     for (s = 0; s < NS; s++) {
-        int32_t x = X_GRID + (int32_t)s * W_CELL;
+        int32_t x = (int32_t)s * W_CELL;
         uint16_t c = (s & 4u) ? C_OFF2 : C_OFF;
         if (p->on[t] >> s & 1u) c = muted ? C_DIM : (p->acc[t] >> s & 1u) ? C_ACT : C_INK;
         if (s >= len) H->cv_rect(x + 4, H_TRK / 2 - 1, W_CELL - 8, 2, C_OFF);
         else H->cv_rect(x + 1, 3, W_CELL - 2, H_TRK - 6, c);
     }
-    H->cv_blit(0, Y_TRK + (int32_t)t * H_TRK);
+    H->cv_blit(X_GRID, Y_TRK + (int32_t)t * H_TRK);
 }
 
 /* a line of two label / value pairs */
@@ -640,6 +687,7 @@ static void draw(uint32_t full)
     if (full) {
         H->fill(0, 0, 240, 240, C_BG);
         memset(row_shown, 0xFF, sizeof row_shown);
+        memset(name_shown, 0xFF, sizeof name_shown);
         ph_shown = 0xFE;
     }
     for (t = 0; t < NT; t++) {                  /* a struck track's name flashes */
@@ -672,11 +720,19 @@ static void draw(uint32_t full)
         }
     }
     /* the tracks: a row each */
-    for (t = 0; t < NT; t++) {
-        const pat_t *pt = &S.pat[S.cur];
-        uint32_t key = (uint32_t)pt->on[t] ^ ((uint32_t)pt->acc[t] << 16) ^ ((uint32_t)S.len << 8) ^ (S.cur << 12)
-                       ^ ((uint32_t)(t == sel) << 28) ^ ((S.mute >> t & 1u) << 29) ^ ((fl >> t & 1u) << 31);
-        if (key != row_shown[t] || full) { row_shown[t] = key; draw_row(t, fl >> t & 1u); }
+    {   /* at most a few pieces each call, so that the main loop gets back to the keys soon (the screen takes
+         * ~1 ms a KB): names (a hit's flash) first, then the steps */
+        uint32_t budget = full ? 99u : 6u;
+        for (t = 0; t < NT && budget; t++) {
+            uint32_t key = ((uint32_t)(t == sel) << 2) | ((S.mute >> t & 1u) << 1) | (fl >> t & 1u);
+            if (key != name_shown[t] || full) { name_shown[t] = key; draw_name(t, fl >> t & 1u); budget--; }
+        }
+        for (t = 0; t < NT && budget > 1u; t++) {
+            const pat_t *pt = &S.pat[S.cur];
+            uint32_t key = (uint32_t)pt->on[t] ^ ((uint32_t)pt->acc[t] << 16) ^ ((uint32_t)S.len << 8) ^ (S.cur << 12)
+                           ^ ((uint32_t)(t == sel) << 28) ^ ((S.mute >> t & 1u) << 29);
+            if (key != row_shown[t] || full) { row_shown[t] = key; draw_steps(t); budget -= 2u; }
+        }
     }
     /* the playhead */
     if (step_now != ph_shown) {

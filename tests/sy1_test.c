@@ -297,6 +297,9 @@ int main(void)
         CHECK(play_cmd == 0, "PLAY under MIDI clock: left to the clock");
         cb_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
         CHECK(!playing, "FC: stopped");
+        cb_clock_fast(0xFBu, 0, (uint32_t)T); cb_clock_fast(0xF8u, 0, (uint32_t)T + 100u); adv(200);
+        CHECK(playing && step_now == 3, "FB, then a clock: on from step 4, after where FC stopped (%u)", step_now);
+        cb_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
         adv(SR);
         CHECK(!ext_clock, "no clock for a second: back to the internal clock");
     }

@@ -64,8 +64,9 @@ earlier are not read by V05 (it starts from the kit above and pattern 1).
 - **Notes:** MIDI channel 10 by the General MIDI drum map (the table above); channels 1 to 8 play tracks 1 to 8
   chromatically, C4 at TUNE, with velocity. Note ons go straight from the MIDI task to the sound, each one audio
   block (1.45 ms) after it arrives (COWBELL V06's timing).
-- **Clock:** F8 clock, FA start, FB continue, FC stop: the sequencer follows them (6 clocks a step), SWING
-  included. With no clock for half a second it goes back to its own TEMPO.
+- **Clock:** F8 clock, FA start, FB continue (from the step after where FC stopped), FC stop: the sequencer
+  follows them (6 clocks a step), SWING included. With no clock for half a second it goes back to its own TEMPO.
+  Song Position Pointer is not used.
 - **Controllers,** on channels 1 to 8 for that track: 7 LEVEL, 14 CMOS, 15 HOLD, 16 OSC2 (0 is -24, 127 is +24
   semitones), 17 X-MOD, 20 MODE, 21 TUNE, 22 FINE, 23 DECAY, 24 WIDTH, 25 SWEEP SPEED, 26 SWEEP direction, 27 SWEEP
   RANGE, 28 LFO SPEED, 29 LFO wave, 30 LFO DEPTH, 31 S&H.
@@ -92,7 +93,10 @@ Install `SY1.fwsc` like any fm1_open firmware (fm1-dock's `fm1_install.py --forc
 `bash tests/run.sh` builds `sy1.c` natively with a fake host and checks MIDI timing and the drum map, tuning, the
 kit (a voice a track, the hat choke, VOICES), the sequencer (tempo, swing, length, patterns, accents, mutes,
 recording), MIDI clock, the panel and saving, and that every preset sounds and ends; it writes each preset to
-`out/tests/*.wav` and pattern 1 to `out/tests/sy1_pattern1.wav`. Building with `FW_CFLAGS=-DSY_STRESS` gives a
+`out/tests/*.wav` and pattern 1 to `out/tests/sy1_pattern1.wav`. `tools/emu_suite.py` runs a build made with `FW_CFLAGS=-DSY_TRACE`
+in fm1-live with the FM-1's measured cycle costs, plays scripted panel presses and MIDI into it, and checks what
+was struck and when (from a trace in RAM), the saved kit across a restart, MIDI clock, a 10-minute run for drift and
+stuck notes, and the worst-case CPU load. Building with `FW_CFLAGS=-DSY_STRESS` gives a
 load test: every track on every step at the longest DECAY, playing from power-on, with render()'s share of the
 CPU on the top line. `tools/emu_test.sh` runs the
 built package in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) and records its audio and screen.
