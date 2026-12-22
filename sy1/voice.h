@@ -26,7 +26,9 @@
 #ifndef SY1_H
 #define SY1_H
 
+#ifndef SY_NV
 #define SY_NV   2u                              /* voices: the SY-1's two channels */
+#endif
 #define SY_OS   2u                              /* oversampling */
 #ifndef SY_DRIVE
 #define SY_DRIVE 2                              /* into the soft clip: x2 gives the overtones the real SY-1 has */

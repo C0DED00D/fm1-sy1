@@ -69,8 +69,37 @@ static CB_AUDIO void start(const hit_t *h)
     trig[c] = 1;
 }
 
+
+#ifdef SY_BENCH
+/* the voice budget, measured: every 2 s more voices sound at once (each struck again each second), and each
+ * stage's TIMER4 ticks a render() block (64 frames) are kept, mean and worst, for --dump to read */
+static const uint8_t BN[] = {0, 1, 2, 4, 6, 8, 10, 12, 16};
+static const sy_patch_t BP = {"BENCH", 2, 45, 0, 127, 100, 40, -1, 30, 0, 0, 0, 0, 100, 0, 0, 0, 0};
+volatile uint32_t sy_bench[4 + 3 * sizeof BN] __attribute__((used));
+static uint32_t bblk, bsum, bmax, bcnt;
+static CB_AUDIO void bench_block(uint32_t dt)
+{
+    uint32_t st = bblk / 1378u, ph = bblk % 1378u, k;
+    sy_bench[0] = 0x48434E42u;                  /* 'BNCH' */
+    sy_bench[1] = st;
+    if (st < sizeof BN) {
+        if (ph > 60u) { bsum += dt; bcnt++; if (dt > bmax) bmax = dt; }
+        if (ph == 1377u) {
+            sy_bench[4 + 3 * st] = BN[st]; sy_bench[5 + 3 * st] = bcnt ? bsum / bcnt : 0; sy_bench[6 + 3 * st] = bmax;
+            bsum = bmax = bcnt = 0;
+        }
+        if (ph == 0u || ph == 689u)
+            for (k = 0; k < BN[st]; k++) sy_hit(k, &BP, (int32_t)(k * 5u % 24u), 100u, ++ages);
+    }
+    bblk++;
+}
+#endif
+
 static CB_AUDIO void render(int32_t *out, uint32_t n)
 {
+#ifdef SY_BENCH
+    uint32_t bt0 = H->ticks();
+#endif
     int32_t mono[CH];
     uint32_t c, i;
 #ifdef CB_MIDI_FAST
@@ -98,6 +127,9 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
             out[2u * (c + i) + 1u] += x;
         }
     }
+#ifdef SY_BENCH
+    bench_block(H->ticks() - bt0);
+#endif
 }
 
 /* ================================================================ MIDI */
@@ -302,6 +334,20 @@ static void draw(uint32_t full)
 {
     const sy_patch_t *p = &S.p[sel];
     char v[20], *q;
+#ifdef SY_BENCH
+    {   /* the voice budget: voices, then mean / worst TIMER4 ticks a block (34,816 is all of a block) */
+        uint32_t st;
+        (void)p;
+        if (full) H->fill(0, 0, 240, 240, C_BG);
+        for (st = 0; st < sizeof BN && st < 10u; st++) {
+            char l[12];
+            q = put_num(l, (int32_t)BN[st], 0); put(q, " V");
+            q = put_num(v, (int32_t)sy_bench[5 + 3 * st], 0); q = put(q, " "); put_num(q, (int32_t)sy_bench[6 + 3 * st], 0);
+            line(st, (int32_t)st * 22 + 4, l, v, C_INK, C_BG, full);
+        }
+        return;
+    }
+#endif
     uint32_t now = H->ms(), c;
     static const char *const DIR[3] = {"DOWN", "OFF", "UP"};
     static const char *const WAVE[3] = {"OFF", "SQUARE", "TRIANGLE"};
