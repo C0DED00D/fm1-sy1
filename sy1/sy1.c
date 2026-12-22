@@ -1,15 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* SY1: a two-channel analog-style drum synth for the M-VAVE FM-1, after the Pearl Syncussion SY-1.
- * See README.md for the panel, voice.h for the sound.
+/* SY1: an eight-track analog-style drum machine for the M-VAVE FM-1, its sounds after the Pearl Syncussion SY-1,
+ * its sequencer after the TR-8S. See README.md for the panel, voice.h for the sound.
  *
- * Two channels, as the SY-1: each has its own patch (all of the SY-1's channel controls) and its own voice.
- * The keys play the selected channel chromatically (C4 = its TUNE); PLAY and REC are the two TRIGGER buttons;
- * MIDI channel 1 plays channel 1, MIDI channel 2 channel 2, with the controls on CCs (README).
+ * Eight tracks (BD SD LT HT CH OH MTL ZAP), each with its own SY-1 patch and its own voice: a track struck
+ * again restarts its own voice from where it is, as a real SY-1 channel does, so no track ever cuts another's
+ * tail. VOICES can lower how many sound at once (the quietest is faded out for a new hit), in case a real FM-1
+ * runs short. The closed hat chokes the open hat.
  *
- * Threads: render() runs in the audio interrupt; ui(), draw() and midi() in the main loop; cb_midi_fast() in
- * the host's MIDI task. Hits reach render() through two one-way rings: the main loop's (at once) and the MIDI
- * task's (each at its own frame, one audio block after it came in, as COWBELL V06 does). The patches are
- * edited in place by the main loop, byte by byte, and render() reads them as they are. */
+ * The sequencer: 16 steps a track, an accent on any step, 16 patterns, TEMPO 40..240, SWING 50..75 %, LENGTH
+ * 1..16, and MIDI clock in (F8 / FA / FB / FC). It runs inside render(), so every step starts on its own
+ * 16-frame chunk (0.36 ms), whatever the main loop is doing.
+ *
+ * Threads: render() runs in the audio interrupt; ui(), draw() and midi() in the main loop; cb_midi_fast() and
+ * cb_clock_fast() in the host's MIDI task. Hits reach render() through one-way rings: the main loop's (at once),
+ * the MIDI task's notes (each at its own frame, one audio block after it came in, as COWBELL V06 does) and its
+ * clock bytes (the same way). The patches and patterns are edited in place by the main loop, byte by byte, and
+ * render() reads them as they are. */
 #include "hb_module.h"
 
 void *memset(void *d, int c, __SIZE_TYPE__ n);
@@ -21,105 +27,226 @@ void *memcpy(void *d, const void *s, __SIZE_TYPE__ n);
 #endif
 
 static const hb_host_t *H;
+#ifndef SY_NV
+#define SY_NV 8u                                /* a voice a track */
+#endif
 #include "voice.h"
 
-#define NCH 2u                                  /* channels */
-#define CH  16u                                 /* frames a control chunk */
-#define SR  44100u
-#define KEY_C4 7                                /* key 0 is F3 */
+#define NT   8u                                 /* tracks */
+#define NS   16u                                /* steps */
+#define NPAT 16u                                /* patterns */
+#define CH   16u                                /* frames a control chunk */
+#define SR   44100u
+#define KEY_TRACK 16u                           /* keys 16..23 (A4..E5): the tracks; 0..15 (F3..G#4): the steps */
+#define T_CH 4u                                 /* the closed hat, which chokes */
+#define T_OH 5u                                 /* the open hat */
+#define VEL_STEP 96u                            /* a step's velocity, and an accented one's */
+#define VEL_ACC  127u
 
-/* ---- the patches, and what is saved */
-#define STORE_MAGIC 0x31595353u                 /* "SSY1" */
-#define STORE_VERSION 2u
-typedef struct { uint32_t magic, version; sy_patch_t p[NCH]; uint8_t preset[NCH], pad[2]; } store_t;
+static const char TNAME[NT][4] = {"BD", "SD", "LT", "HT", "CH", "OH", "MTL", "ZAP"};
+static const uint8_t TPRESET[NT] = {1, 8, 0, 11, 7, 12, 4, 2};   /* KICK SNARE TOM HI-TOM HAT OPEN-HAT METAL ZAP */
+static const uint8_t GM[NT][3] = {{35, 36, 0}, {38, 40, 0}, {41, 43, 45}, {47, 48, 50}, {42, 44, 0}, {46, 0, 0},
+                                  {49, 51, 56}, {37, 39, 0}};   /* General MIDI drum notes on MIDI channel 10 */
+
+/* ---- the kit, the patterns, and what is saved */
+#define STORE_MAGIC 0x314B5953u                 /* "SYK1" */
+#define STORE_VERSION 1u
+typedef struct { uint16_t on[NT], acc[NT]; } pat_t;
+typedef struct {
+    uint32_t magic, version;
+    sy_patch_t p[NT];
+    uint8_t preset[NT];
+    uint8_t tempo, swing, len, voices, mute, cur, pad[2];
+    pat_t pat[NPAT];
+} store_t;
 static store_t S;
 
 /* ---- hits into render() */
-typedef struct { uint8_t ch, vel; int8_t semis; uint8_t pad; uint32_t due; } hit_t;
+typedef struct { uint8_t t, vel; int8_t semis; uint8_t pad; uint32_t due; } hit_t;
 #define HQ 32u
 static hit_t hq[HQ], fq[HQ];                    /* the main loop's (at once), the MIDI task's (at `due`) */
 static volatile uint32_t hq_w, hq_r, fq_w, fq_r;
+typedef struct { uint32_t st, due; } clk_t;
+static clk_t cq[HQ];                            /* MIDI clock bytes, at `due` */
+static volatile uint32_t cq_w, cq_r;
 #define FQ_STALE 2048u                          /* frames: a note this late (the sound was stopped) is dropped */
 static uint32_t ages;
 
+/* ---- the sequencer (render() runs it; the main loop asks through these) */
+static volatile uint8_t play_cmd;               /* main loop -> render(): 1 start, 2 stop */
+static volatile uint8_t playing, ext_clock;     /* render() -> main loop */
+static volatile uint8_t step_now = 0xFF;        /* the step playing (0xFF: stopped) */
+static volatile uint8_t step_frac;              /* how far through it, 0..255 */
+static volatile uint8_t next_pat = 0xFF;        /* a pattern to change to at the next bar (0xFF: none) */
+static volatile uint16_t rec_skip;              /* tracks recorded onto the coming step: not struck again there */
+static volatile uint8_t rec_skip_step;
+static int32_t sq_left, sq_len;                 /* frames (Q8) to the next step, and this step's length */
+static uint32_t ck_cnt, ck_since = SR, ck_iv = 1837u * 256u, ck_armed;   /* the external clock */
+static int32_t ck_wait = -1;                    /* frames (Q8) to a swung step under the external clock */
+static uint32_t ck_pend;                        /* ... and that step */
+
 /* ---- the panel */
-static uint8_t sel, page, func, oct;            /* oct: the keys' octave, 0 is -2 .. 4 is +2 */
+static uint8_t sel, page, func, rec, acc_mode;
 static uint8_t dirty = 1;
 static uint32_t msg_until;
 static const char *msg;
-static volatile uint8_t trig[NCH];              /* render(): a channel was hit (the main loop lights its button) */
-static uint32_t trig_ms[NCH];
+static volatile uint8_t trig[NT];               /* render(): a track was struck (the main loop flashes it) */
+static uint32_t flash_ms[NT];
 
-static void queue_hit(uint32_t ch, int32_t semis, uint32_t vel)
+static void queue_hit(uint32_t t, int32_t semis, uint32_t vel)
 {
     hit_t *h;
-    if (hq_w - hq_r >= HQ) return;
+    if (hq_w - hq_r >= HQ || t >= NT) return;
     h = &hq[hq_w % HQ];
-    h->ch = (uint8_t)ch; h->semis = (int8_t)semis; h->vel = (uint8_t)vel; h->due = 0;
+    h->t = (uint8_t)t; h->semis = (int8_t)semis; h->vel = (uint8_t)vel; h->due = 0;
     __asm__ volatile("" ::: "memory");
     hq_w++;
 }
 
 /* ================================================================ the sound */
 
-static CB_AUDIO void start(const hit_t *h)
+/* track t struck: its own voice, from where it is; VOICES: the quietest other voice fades if too many sound */
+static CB_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
 {
-    uint32_t c = h->ch < NCH ? h->ch : 0u;
-    sy_hit(c, &S.p[c], h->semis, h->vel ? h->vel : 1u, ++ages);
-    trig[c] = 1;
-}
-
-
-#ifdef SY_BENCH
-/* the voice budget, measured: every 2 s more voices sound at once (each struck again each second), and each
- * stage's TIMER4 ticks a render() block (64 frames) are kept, mean and worst, for --dump to read */
-static const uint8_t BN[] = {0, 1, 2, 4, 6, 8, 10, 12, 16};
-static const sy_patch_t BP = {"BENCH", 2, 45, 0, 127, 100, 40, -1, 30, 0, 0, 0, 0, 100, 0, 0, 0, 0};
-volatile uint32_t sy_bench[4 + 3 * sizeof BN] __attribute__((used));
-static uint32_t bblk, bsum, bmax, bcnt;
-static CB_AUDIO void bench_block(uint32_t dt)
-{
-    uint32_t st = bblk / 1378u, ph = bblk % 1378u, k;
-    sy_bench[0] = 0x48434E42u;                  /* 'BNCH' */
-    sy_bench[1] = st;
-    if (st < sizeof BN) {
-        if (ph > 60u) { bsum += dt; bcnt++; if (dt > bmax) bmax = dt; }
-        if (ph == 1377u) {
-            sy_bench[4 + 3 * st] = BN[st]; sy_bench[5 + 3 * st] = bcnt ? bsum / bcnt : 0; sy_bench[6 + 3 * st] = bmax;
-            bsum = bmax = bcnt = 0;
-        }
-        if (ph == 0u || ph == 689u)
-            for (k = 0; k < BN[st]; k++) sy_hit(k, &BP, (int32_t)(k * 5u % 24u), 100u, ++ages);
+    uint32_t k, n = 0, q = NT;
+    int32_t qa = 0x7FFFFFFF;
+    if (t >= NT) return;
+    for (k = 0; k < NT; k++) {
+        if (k == t || !SYV[k].on || SYV[k].fade) continue;
+        n++;
+        if (SYV[k].a < qa) { qa = SYV[k].a; q = k; }
     }
-    bblk++;
+    if (n >= S.voices && q < NT) sy_fade(q);
+#ifndef SY_STRESS
+    if (t == T_CH) sy_fade(T_OH);
+#endif
+    sy_hit(t, &S.p[t], semis, vel ? vel : 1u, ++ages);
+    trig[t] = 1;
 }
+
+/* one step of the current pattern */
+static CB_AUDIO void play_step(uint32_t s)
+{
+    const pat_t *p = &S.pat[S.cur < NPAT ? S.cur : 0];
+    uint32_t t, bit = 1u << s;
+    for (t = 0; t < NT; t++) {
+        if (!(p->on[t] & bit) || (S.mute >> t & 1u)) continue;
+        if ((rec_skip >> t & 1u) && rec_skip_step == s) { rec_skip &= (uint16_t)~(1u << t); continue; }
+        strike(t, 0, (p->acc[t] & bit) ? VEL_ACC : VEL_STEP);
+    }
+    step_now = (uint8_t)s;
+}
+
+/* the next step: a new bar takes a waiting pattern */
+static CB_AUDIO uint32_t next_step(void)
+{
+    uint32_t n = step_now >= NS ? 0u : step_now + 1u, len = S.len ? S.len : NS;
+    if (n >= len) n = 0;
+    if (!n && next_pat < NPAT) { S.cur = next_pat; next_pat = 0xFF; }
+    return n;
+}
+
+static CB_AUDIO uint32_t swing_pc(void) { return S.swing < 50u ? 50u : S.swing > 75u ? 75u : S.swing; }
+
+/* this step's length under the internal clock, frames Q8: a pair of steps is an eighth note, SWING % of it the
+ * first */
+static CB_AUDIO int32_t step_len(uint32_t s)
+{
+    uint32_t bpm = S.tempo < 40u ? 40u : S.tempo, sw = swing_pc();
+    uint32_t pair = SR * 30u * 256u / bpm;
+    return (int32_t)((s & 1u) ? pair * (100u - sw) / 100u : pair * sw / 100u);
+}
+
+static CB_AUDIO void seq_stop(void) { playing = 0; step_now = 0xFF; ck_wait = -1; }
+
+/* the sequencer over one chunk, starting at frame f0 of the host's count */
+static CB_AUDIO void seq_chunk(uint32_t f0)
+{
+    uint32_t c = play_cmd;
+    if (c) {
+        play_cmd = 0;
+        if (c == 1u && !ext_clock) { playing = 1; step_now = 0xFF; sq_left = 0; }
+        if (c == 2u) seq_stop();
+    }
+    /* the external clock: 6 clocks a step, the first after FA starting the bar */
+    if (ck_since < SR) ck_since += CH;
+    if (ck_since > SR / 2u && ext_clock) { ext_clock = 0; ck_armed = 0; seq_stop(); }   /* the clock stopped */
+    while (cq_r != cq_w) {
+        const clk_t *k = &cq[cq_r % HQ];
+        if ((int32_t)(k->due - f0) >= (int32_t)CH) break;
+        switch (k->st) {
+        case 0xF8u:
+            if (ck_since < SR / 4u) ck_iv = (ck_iv * 7u + ck_since * 256u) / 8u;   /* frames a clock, Q8 */
+            ck_since = 0;
+            ext_clock = 1;
+            if (ck_armed) { ck_armed = 0; playing = 1; step_now = 0xFF; ck_cnt = 0; }
+            if (playing && ck_cnt++ % 6u == 0u) {
+                uint32_t n = next_step();
+                ck_wait = (n & 1u) ? (int32_t)(ck_iv * 6u * (2u * swing_pc() - 100u) / 100u) : 0;
+                if (ck_wait <= 0) { ck_wait = -1; play_step(n); }
+                else ck_pend = n;               /* SWING: the second 16th of a pair, later */
+            }
+            break;
+        case 0xFAu: seq_stop(); ck_armed = 1; ext_clock = 1; ck_since = 0; break;
+        case 0xFBu: ck_armed = 0; playing = 1; ck_cnt = 0; ext_clock = 1; ck_since = 0; break;
+        case 0xFCu: ck_armed = 0; seq_stop(); break;
+        default: break;
+        }
+        cq_r++;
+    }
+    if (ck_wait >= 0) {
+        ck_wait -= (int32_t)(CH << 8);
+        if (ck_wait < 0) { ck_wait = -1; if (playing) play_step(ck_pend); }
+    }
+    if (ext_clock) {
+        if (playing) step_frac = (uint8_t)((ck_cnt + 5u) % 6u * 42u);
+        return;
+    }
+    /* the internal clock */
+    if (!playing) return;
+    sq_left -= (int32_t)(CH << 8);
+    while (sq_left <= 0) {
+        uint32_t n = next_step();
+        play_step(n);
+        sq_len = step_len(n);
+        sq_left += sq_len;
+    }
+    step_frac = (uint8_t)(255 - (int32_t)((int64_t)sq_left * 255 / (sq_len ? sq_len : 1)));
+}
+
+#ifdef SY_STRESS
+static volatile uint32_t ld_mean, ld_max;       /* render()'s share of each block, per mille: mean, worst */
+static uint32_t ld_sum, ld_n, ld_hi, ld_keys, ld_lastkey;
 #endif
 
 static CB_AUDIO void render(int32_t *out, uint32_t n)
 {
-#ifdef SY_BENCH
-    uint32_t bt0 = H->ticks();
-#endif
     int32_t mono[CH];
     uint32_t c, i;
+#ifdef SY_STRESS
+    uint32_t lt0 = H->ticks();
+#endif
 #ifdef CB_MIDI_FAST
     uint32_t f0 = cb_frame;
+#else
+    static uint32_t fr;
+    uint32_t f0 = fr;
+    fr += n;
 #endif
-    while (hq_r != hq_w) { start(&hq[hq_r % HQ]); hq_r++; }
+    while (hq_r != hq_w) { const hit_t *h = &hq[hq_r % HQ]; strike(h->t, h->semis, h->vel); hq_r++; }
     for (c = 0; c + CH <= n; c += CH) {
-#ifdef CB_MIDI_FAST
         while (fq_r != fq_w) {                  /* MIDI notes due in this chunk (or late) */
             const hit_t *f = &fq[fq_r % HQ];
             int32_t d = (int32_t)(f->due - (f0 + c));
             if (d >= (int32_t)CH) break;
-            if (d > -(int32_t)FQ_STALE) start(f);
+            if (d > -(int32_t)FQ_STALE) strike(f->t, f->semis, f->vel);
             fq_r++;
         }
-#endif
+        seq_chunk(f0 + c);
         for (i = 0; i < CH; i++) { mono[i] = 0; __asm__ volatile("" ::: "memory"); }   /* no memset call */
         sy_chunk(mono, CH);
-        for (i = 0; i < CH; i++) {              /* soft knee above -6 dB, then the limit */
-            int32_t x = mono[i], a = x < 0 ? -x : x;
+        for (i = 0; i < CH; i++) {              /* -4 dB for eight tracks, a soft knee above -6 dB, the limit */
+            int32_t x = (mono[i] * 5) >> 3, a = x < 0 ? -x : x;
             if (a > 16384) a = 16384 + ((a - 16384) >> 2);
             if (a > 32767) a = 32767;
             x = x < 0 ? -a : a;
@@ -127,18 +254,34 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
             out[2u * (c + i) + 1u] += x;
         }
     }
-#ifdef SY_BENCH
-    bench_block(H->ticks() - bt0);
+#ifdef SY_STRESS
+    {   /* TIMER4: 24 MHz; a block of n frames lasts n * 24e6 / 44118 ticks */
+        uint32_t pm = (H->ticks() - lt0) * 1000u / (n * 544u);
+        ld_sum += pm; ld_n++; if (pm > ld_hi) ld_hi = pm;
+        if (ld_n == 512u) { ld_mean = ld_sum / ld_n; ld_max = ld_hi; ld_sum = ld_n = ld_hi = 0; }
+    }
 #endif
 }
 
 /* ================================================================ MIDI */
 
-/* the controllers (on MIDI channel 1 or 2, for that channel): 0..127 each, as the knobs */
-enum { CC_LEVEL = 7, CC_MODE = 20, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH, CC_SPEED, CC_DIR, CC_RANGE, CC_LFO_SPEED,
-       CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH, CC_CMOS = 14, CC_HOLD, CC_OSC2, CC_XMOD };
+/* the controllers (on MIDI channels 1..8, for that track): 0..127 each, as the knobs */
+enum { CC_LEVEL = 7, CC_CMOS = 14, CC_HOLD, CC_OSC2, CC_XMOD, CC_MODE = 20, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH,
+       CC_SPEED, CC_DIR, CC_RANGE, CC_LFO_SPEED, CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH };
 
-static int midi_ch(uint32_t st) { uint32_t c = st & 15u; return c < NCH ? (int)c : -1; }
+/* a note's track: MIDI channel 10 by the General MIDI drum map, channels 1..8 a track each, chromatically
+ * (C4 at its TUNE); -1 none */
+static int note_track(uint32_t st, uint32_t key, int32_t *semis)
+{
+    uint32_t c = st & 15u, t, j;
+    *semis = 0;
+    if (c == 9u) {
+        for (t = 0; t < NT; t++) for (j = 0; j < 3u; j++) if (GM[t][j] && GM[t][j] == key) return (int)t;
+        return -1;
+    }
+    if (c < NT) { *semis = (int32_t)(key & 127u) - 60; return (int)c; }
+    return -1;
+}
 
 static void set_cc(sy_patch_t *p, uint32_t num, uint32_t v)
 {
@@ -168,29 +311,44 @@ static void set_cc(sy_patch_t *p, uint32_t num, uint32_t v)
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
-    int c = midi_ch(st);
-    if (c < 0) return;
-    if ((st & 0xF0u) == 0x90u && d2) queue_hit((uint32_t)c, (int32_t)(d1 & 127u) - 60, d2 & 127u);
-    else if ((st & 0xF0u) == 0xB0u) set_cc(&S.p[c], d1 & 127u, d2);
+    int32_t semis;
+    int t;
+    if ((st & 0xF0u) == 0x90u && d2) {
+        t = note_track(st, d1 & 127u, &semis);
+        if (t >= 0) queue_hit((uint32_t)t, semis, d2 & 127u);
+    } else if ((st & 0xF0u) == 0xB0u && (st & 15u) < NT) set_cc(&S.p[st & 15u], d1 & 127u, d2);
 }
 static void note(uint32_t ch, uint32_t key, uint32_t vel) { midi((vel ? 0x90u : 0x80u) | (ch & 15u), key, vel); }
 static void cc(uint32_t ch, uint32_t num, uint32_t val) { midi(0xB0u | (ch & 15u), num, val); }
 
 #ifdef CB_MIDI_FAST
-/* the host's MIDI task (hb_module.h): a note on, on MIDI channel 1 or 2, played at frame `due`; 1: taken */
+/* the host's MIDI task (hb_module.h): a note on for a track, played at frame `due`; 1: taken */
 int cb_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due)
 {
     uint32_t w = fq_w;
-    int c = midi_ch(st);
+    int32_t semis;
+    int t;
     hit_t *f;
-    if ((st & 0xF0u) != 0x90u || !d2 || c < 0 || w - fq_r >= HQ) return 0;
+    if ((st & 0xF0u) != 0x90u || !d2 || w - fq_r >= HQ) return 0;
+    t = note_track(st, d1 & 127u, &semis);
+    if (t < 0) return 0;
     f = &fq[w % HQ];
-    f->ch = (uint8_t)c; f->semis = (int8_t)((int32_t)(d1 & 127u) - 60); f->vel = (uint8_t)(d2 & 127u); f->due = due;
+    f->t = (uint8_t)t; f->semis = (int8_t)semis; f->vel = (uint8_t)(d2 & 127u); f->due = due;
     __asm__ volatile("" ::: "memory");
     fq_w = w + 1u;
     return 1;
 }
-int cb_clock_fast(uint32_t st, uint32_t ticks, uint32_t due) { (void)st; (void)ticks; (void)due; return 0; }
+/* MIDI clock, start, continue, stop: the sequencer follows them, each at its own frame */
+int cb_clock_fast(uint32_t st, uint32_t ticks, uint32_t due)
+{
+    uint32_t w = cq_w;
+    (void)ticks;
+    if ((st != 0xF8u && st != 0xFAu && st != 0xFBu && st != 0xFCu) || w - cq_r >= HQ) return 0;
+    cq[w % HQ].st = st; cq[w % HQ].due = due;
+    __asm__ volatile("" ::: "memory");
+    cq_w = w + 1u;
+    return 1;
+}
 #endif
 
 /* ================================================================ the panel */
@@ -198,35 +356,72 @@ int cb_clock_fast(uint32_t st, uint32_t ticks, uint32_t due) { (void)st; (void)t
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void show_msg(const char *s) { msg = s; msg_until = H->ms() + 1200u; dirty = 1; }
 
-static void load_preset(uint32_t c, uint32_t i)
+static void load_preset(uint32_t t, uint32_t i)
 {
-    S.preset[c] = (uint8_t)(i % SY_NPRESET);
-    S.p[c] = SY_PRESET[S.preset[c]];
+    S.preset[t] = (uint8_t)(i % SY_NPRESET);
+    S.p[t] = SY_PRESET[S.preset[t]];
     dirty = 1;
 }
+
+static void kit_defaults(void)
+{
+    uint32_t t;
+    memset(&S, 0, sizeof S);
+    for (t = 0; t < NT; t++) load_preset(t, TPRESET[t]);
+    S.tempo = 120; S.swing = 50; S.len = NS; S.voices = NT;
+    /* pattern 1: something to start from */
+    S.pat[0].on[0] = 0x1111u;                   /* BD on the beats */
+    S.pat[0].on[1] = 0x1010u;                   /* SD on 2 and 4 */
+    S.pat[0].on[4] = 0x1111u;                   /* CH on the beats, OH on the offbeats */
+    S.pat[0].on[5] = 0x4444u;
+    S.pat[0].acc[0] = 0x0001u;
+#ifdef SY_STRESS
+    /* the load test: every track on every step, ringing as long as it can, playing from power-on */
+    for (t = 0; t < NT; t++) { S.pat[0].on[t] = 0xFFFFu; S.p[t].decay = 127; S.p[t].hold = 0; }
+#endif
+}
+
+#define NPAGE 4u                                /* SOUND, SWEEP / LFO, CMOS / HOLD, SEQUENCER */
 
 static void encoder(uint32_t id, int32_t d)
 {
     sy_patch_t *p = &S.p[sel];
-    int32_t a = d < 0 ? -d : d, step = a > 2 ? d * 3 : d;   /* fast turns go further */
-    switch (id) {
-    case HB_ENC_PRESETS: {
-        int32_t i = (int32_t)S.preset[sel] + (d > 0 ? 1 : -1);
+    int32_t a = d < 0 ? -d : d, step = a > 2 ? d * 3 : d, one = d > 0 ? 1 : -1;   /* fast turns go further */
+    if (id == HB_ENC_PRESETS) {                 /* a sound into the selected track */
+        int32_t i = (int32_t)S.preset[sel] + one;
         while (i < 0) i += (int32_t)SY_NPRESET;
         load_preset(sel, (uint32_t)i);
-        queue_hit(sel, 0, 100u);                /* heard at once */
+        if (!playing) queue_hit(sel, 0, 100u);  /* heard at once */
         return;
     }
+    if (page == 3u) {                           /* the sequencer */
+        switch (id) {
+        case HB_ENC_ALGORITHM: {
+            uint32_t n = (uint32_t)clampi((int32_t)(next_pat < NPAT ? next_pat : S.cur) + one, 0, NPAT - 1u);
+            if (playing) next_pat = (uint8_t)n; else S.cur = (uint8_t)n;
+            break;
+        }
+        case HB_ENC_SELECT: sel = (uint8_t)clampi((int32_t)sel + one, 0, NT - 1u); break;
+        case HB_ENC_KNOB1: S.tempo = (uint8_t)clampi(S.tempo + step, 40, 240); break;
+        case HB_ENC_KNOB2: S.swing = (uint8_t)clampi(S.swing + d, 50, 75); break;
+        case HB_ENC_KNOB3: S.len = (uint8_t)clampi(S.len + d, 1, NS); break;
+        case HB_ENC_KNOB4: S.voices = (uint8_t)clampi(S.voices + d, 1, NT); break;
+        default: return;
+        }
+        dirty = 1;
+        return;
+    }
+    switch (id) {
     case HB_ENC_ALGORITHM:
-        if (page != 1u) p->mode = (uint8_t)clampi(p->mode + (d > 0 ? 1 : -1), 0, 5);
-        else p->sw_dir = (int8_t)clampi(p->sw_dir + (d > 0 ? 1 : -1), -1, 1);
+        if (page != 1u) p->mode = (uint8_t)clampi(p->mode + one, 0, 5);
+        else p->sw_dir = (int8_t)clampi(p->sw_dir + one, -1, 1);
         break;
     case HB_ENC_SELECT:
         if (page != 1u) p->fine = (int8_t)clampi(p->fine + d, -50, 50);
-        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + (d > 0 ? 1 : -1), 0, 2);
+        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + one, 0, 2);
         break;
     case HB_ENC_KNOB1:
-        if (!page) p->note = (uint8_t)clampi(p->note + (d > 0 ? 1 : -1), 24, 96);
+        if (!page) p->note = (uint8_t)clampi(p->note + one, 24, 96);
         else if (page == 2u) p->cmos = (uint8_t)clampi(p->cmos + step, 0, 127);
         else p->sw_speed = (uint8_t)clampi(p->sw_speed + step, 0, 127);
         break;
@@ -237,7 +432,7 @@ static void encoder(uint32_t id, int32_t d)
         break;
     case HB_ENC_KNOB3:
         if (!page) p->width = (uint8_t)clampi(p->width + step, 0, 127);
-        else if (page == 2u) p->o2 = (int8_t)clampi(p->o2 + (d > 0 ? 1 : -1), -24, 24);
+        else if (page == 2u) p->o2 = (int8_t)clampi(p->o2 + one, -24, 24);
         else p->lfo_speed = (uint8_t)clampi(p->lfo_speed + step, 0, 127);
         break;
     case HB_ENC_KNOB4:
@@ -256,21 +451,55 @@ static int store_save(void)
     return H->bank_save(&S, sizeof S);
 }
 
+static void change_pattern(int32_t d)
+{
+    uint32_t n = (uint32_t)(((int32_t)(next_pat < NPAT ? next_pat : S.cur) + d + (int32_t)NPAT) % (int32_t)NPAT);
+    if (func) {                                 /* GLO + OCT: copy this pattern into that one first */
+        S.pat[n] = S.pat[S.cur];
+        show_msg("COPIED");
+    }
+    if (playing) next_pat = (uint8_t)n; else S.cur = (uint8_t)n;
+}
+
 static void button(uint32_t id, uint32_t down)
 {
     if (id == HB_BTN_GLO) { func = (uint8_t)down; return; }
     if (!down) return;
     switch (id) {
-    case HB_BTN_PLAY: queue_hit(0, 0, 100u); break;           /* TRIGGER 1 */
-    case HB_BTN_REC: queue_hit(1, 0, 100u); break;            /* TRIGGER 2 */
-    case HB_BTN_SEL: sel ^= 1u; dirty = 1; break;
-    case HB_BTN_EDIT: page = (uint8_t)(page < 2u ? page + 1u : 0u); dirty = 1; break;   /* P1, P2, P3 */
-    case HB_BTN_FX: S.p[sel].sh ^= 1u; dirty = 1; break;      /* S&H */
-    case HB_BTN_OCT_DOWN: if (oct) oct--; dirty = 1; break;
-    case HB_BTN_OCT_UP: if (oct < 4u) oct++; dirty = 1; break;
+    case HB_BTN_PLAY:
+        if (ext_clock) show_msg("MIDI CLOCK");
+        else play_cmd = playing ? 2u : 1u;
+        break;
+    case HB_BTN_REC: rec ^= 1u; break;
+    case HB_BTN_SEL: sel = (uint8_t)((sel + (func ? NT - 1u : 1u)) % NT); break;
+    case HB_BTN_EDIT: page = (uint8_t)((page + 1u) % NPAGE); break;
+    case HB_BTN_FX: acc_mode ^= 1u; break;      /* step keys set accents */
+    case HB_BTN_SEQ: S.mute ^= (uint8_t)(1u << sel); break;   /* mute the selected track */
+    case HB_BTN_ARP:
+        if (func) { S.pat[S.cur].on[sel] = 0; S.pat[S.cur].acc[sel] = 0; show_msg("CLEARED"); }
+        else show_msg("GLO+ARP: CLEAR");
+        break;
+    case HB_BTN_OCT_DOWN: change_pattern(-1); break;
+    case HB_BTN_OCT_UP: change_pattern(1); break;
     case HB_BTN_SAVE: show_msg(store_save() == 0 ? "SAVED" : "NOT SAVED"); break;
     default: break;
     }
+    dirty = 1;
+}
+
+/* a track key while recording: onto the step playing, or the next one if it is past half way */
+static void record(uint32_t t)
+{
+    uint32_t s = step_now, len = S.len ? S.len : NS;
+    pat_t *p = &S.pat[S.cur];
+    if (s >= NS) return;
+    if (step_frac >= 128u) {
+        s = (s + 1u) % len;
+        rec_skip_step = (uint8_t)s;
+        rec_skip |= (uint16_t)(1u << t);
+    }
+    p->on[t] |= (uint16_t)(1u << s);
+    if (acc_mode) p->acc[t] |= (uint16_t)(1u << s);
 }
 
 static void ui(uint32_t ev, int32_t arg)
@@ -281,7 +510,27 @@ static void ui(uint32_t ev, int32_t arg)
     case HB_EV_BTN_UP: button(id, 0); break;
     case HB_EV_ENC: encoder(id, arg); break;
     case HB_EV_KEY_DOWN:
-        if (id < 27u) queue_hit(sel, (int32_t)id - KEY_C4 + ((int32_t)oct - 2) * 12, arg > 0 ? (uint32_t)arg : 100u);
+#ifdef SY_STRESS
+        ld_keys++; ld_lastkey = id;
+#endif
+        if (id < NS) {                          /* a step of the selected track */
+            pat_t *p = &S.pat[S.cur];
+            uint16_t b = (uint16_t)(1u << id);
+            if (acc_mode) {
+                if (p->acc[sel] & b) p->acc[sel] &= (uint16_t)~b;
+                else { p->acc[sel] |= b; p->on[sel] |= b; }
+            } else {
+                p->on[sel] ^= b;
+                if (!(p->on[sel] & b)) p->acc[sel] &= (uint16_t)~b;
+            }
+            dirty = 1;
+        } else if (id < KEY_TRACK + NT) {       /* a track: select it and strike it */
+            uint32_t t = id - KEY_TRACK;
+            sel = (uint8_t)t;
+            queue_hit(t, 0, arg > 0 ? (uint32_t)arg : 100u);
+            if (rec && playing) record(t);
+            dirty = 1;
+        }
         break;
     default: break;
     }
@@ -290,14 +539,20 @@ static void ui(uint32_t ev, int32_t arg)
 /* ================================================================ the screen */
 
 #define C_BG    HB_RGB(232, 226, 210)           /* the SY-1's cream panel */
+#define C_SEL   HB_RGB(212, 204, 182)           /* the selected track's row */
 #define C_INK   HB_RGB(40, 36, 32)
 #define C_HEAD  HB_RGB(150, 30, 30)
 #define C_DIM   HB_RGB(150, 140, 120)
-#define C_ACT   HB_RGB(220, 60, 40)
+#define C_OFF   HB_RGB(196, 188, 166)           /* a step that is off */
+#define C_OFF2  HB_RGB(178, 168, 144)           /* ... on the second and fourth beat */
+#define C_ACT   HB_RGB(220, 60, 40)             /* an accent, a hit's flash */
 
-#define NLINE 11u
-static char shown[NLINE][28];                   /* what each line shows now: only a change is drawn */
-static int8_t lvl_shown[NCH] = {-1, -1};
+#define Y_TRK   24                              /* the tracks' rows */
+#define H_TRK   18
+#define Y_PH    (Y_TRK + (int32_t)NT * H_TRK)   /* the playhead's strip */
+#define Y_INFO  (Y_PH + 6)                      /* the four lines below */
+#define X_GRID  44                              /* the steps: 16 of 12 px */
+#define W_CELL  12
 
 static char *put(char *q, const char *s) { while (*s) *q++ = *s++; *q = 0; return q; }
 static char *put_num(char *q, int32_t v, int sign)
@@ -309,130 +564,222 @@ static char *put_num(char *q, int32_t v, int sign)
     *q = 0;
     return q;
 }
+static char *put_num2(char *q, int32_t v) { if (v < 10) *q++ = '0'; return put_num(q, v, 0); }
 static char *put_note(char *q, uint32_t note)
 {
     static const char NM[12][3] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     q = put(q, NM[note % 12u]);
     return put_num(q, (int32_t)(note / 12u) - 1, 0);
 }
-/* a label and a value, the value from column 96 */
-static void line(uint32_t i, int32_t y, const char *label, const char *val, uint16_t fg, uint16_t bg, uint32_t full)
+static int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
+
+/* what is on the screen now: only a change is drawn */
+static uint32_t row_shown[NT];
+static char head_shown[40], info_shown[4][48];
+static uint8_t ph_shown = 0xFE;
+
+static void draw_row(uint32_t t, uint32_t fl)
 {
-    char t[28], *q = put(t, label);
-    int32_t k;
-    *q++ = '|'; put(q, val);
-    for (k = 0; t[k] && shown[i][k] == t[k]; k++) {}
-    if (!full && t[k] == shown[i][k]) return;
-    for (k = 0; (shown[i][k] = t[k]) != 0; k++) {}
-    H->cv_begin(240, 16, bg);
-    H->cv_text(8, 0, 0, label, fg);
-    H->cv_text(104, 0, 0, val, fg);
-    H->cv_blit(0, y);
+    const pat_t *p = &S.pat[S.cur];
+    uint32_t s, len = S.len ? S.len : NS, muted = S.mute >> t & 1u;
+    uint16_t bg = t == sel ? C_SEL : C_BG;
+    H->cv_begin(240, H_TRK, bg);
+    if (t == sel) H->cv_rect(0, 0, 4, H_TRK, C_HEAD);
+    if (fl) H->cv_rect(6, 1, 34, H_TRK - 2, C_ACT);
+    H->cv_text(9, 1, 0, TNAME[t], fl ? 0xFFFFu : muted ? C_DIM : C_INK);
+    for (s = 0; s < NS; s++) {
+        int32_t x = X_GRID + (int32_t)s * W_CELL;
+        uint16_t c = (s & 4u) ? C_OFF2 : C_OFF;
+        if (p->on[t] >> s & 1u) c = muted ? C_DIM : (p->acc[t] >> s & 1u) ? C_ACT : C_INK;
+        if (s >= len) H->cv_rect(x + 4, H_TRK / 2 - 1, W_CELL - 8, 2, C_OFF);
+        else H->cv_rect(x + 1, 3, W_CELL - 2, H_TRK - 6, c);
+    }
+    H->cv_blit(0, Y_TRK + (int32_t)t * H_TRK);
+}
+
+/* a line of two label / value pairs */
+static void draw_pairs(uint32_t i, const char *a, const char *va, const char *b, const char *vb, uint32_t full)
+{
+    char t[48], *q = put(t, a);
+    *q++ = '|'; q = put(q, va); *q++ = '|'; q = put(q, b); *q++ = '|'; put(q, vb);
+    if (!full && same(t, info_shown[i])) return;
+    put(info_shown[i], t);
+    H->cv_begin(240, 16, C_BG);
+    H->cv_text(6, 0, 0, a, C_DIM);
+    H->cv_text(66, 0, 0, va, C_INK);
+    H->cv_text(126, 0, 0, b, C_DIM);
+    H->cv_text(186, 0, 0, vb, C_INK);
+    H->cv_blit(0, Y_INFO + (int32_t)i * 16);
+}
+
+/* the selected track, its sound and the knobs' page */
+static void draw_track_line(uint32_t full)
+{
+    static const char *const PAGE[NPAGE] = {"SOUND", "SWEEP", "CMOS", "SEQ"};
+    const char *nm = SY_PRESET[S.preset[sel] % SY_NPRESET].name, *pg = PAGE[page];
+    char t[48], *q = put(t, TNAME[sel]);
+    *q++ = '|'; q = put(q, nm); *q++ = '|'; q = put(q, pg); *q++ = (char)('0' + (S.mute >> sel & 1u)); *q = 0;
+    if (!full && same(t, info_shown[0])) return;
+    put(info_shown[0], t);
+    H->cv_begin(240, 16, C_BG);
+    H->cv_text(6, 0, 0, TNAME[sel], C_HEAD);
+    H->cv_text(46, 0, 0, nm, C_INK);
+    if (S.mute >> sel & 1u) H->cv_text(136, 0, 0, "MUTE", C_ACT);
+    H->cv_rect(176, 0, 64, 16, C_DIM);
+    H->cv_text(234 - H->text_w(0, pg), 0, 0, pg, 0xFFFFu);
+    H->cv_blit(0, Y_INFO);
 }
 
 static void draw(uint32_t full)
 {
     const sy_patch_t *p = &S.p[sel];
-    char v[20], *q;
-#ifdef SY_BENCH
-    {   /* the voice budget: voices, then mean / worst TIMER4 ticks a block (34,816 is all of a block) */
-        uint32_t st;
-        (void)p;
-        if (full) H->fill(0, 0, 240, 240, C_BG);
-        for (st = 0; st < sizeof BN && st < 10u; st++) {
-            char l[12];
-            q = put_num(l, (int32_t)BN[st], 0); put(q, " V");
-            q = put_num(v, (int32_t)sy_bench[5 + 3 * st], 0); q = put(q, " "); put_num(q, (int32_t)sy_bench[6 + 3 * st], 0);
-            line(st, (int32_t)st * 22 + 4, l, v, C_INK, C_BG, full);
-        }
-        return;
-    }
-#endif
-    uint32_t now = H->ms(), c;
     static const char *const DIR[3] = {"DOWN", "OFF", "UP"};
-    static const char *const WAVE[3] = {"OFF", "SQUARE", "TRIANGLE"};
-    if (full) { H->fill(0, 0, 240, 240, C_BG); }
-    if (dirty || full || (msg && now >= msg_until)) {
-        if (msg && now >= msg_until) msg = 0;
+    static const char *const WAVE[3] = {"OFF", "SQR", "TRI"};
+    char v1[16], v2[16], *q;
+    uint32_t now = H->ms(), t, fl = 0;
+    if (full) {
+        H->fill(0, 0, 240, 240, C_BG);
+        memset(row_shown, 0xFF, sizeof row_shown);
+        ph_shown = 0xFE;
+    }
+    for (t = 0; t < NT; t++) {                  /* a struck track's name flashes */
+        if (trig[t]) { trig[t] = 0; flash_ms[t] = now | 1u; }
+        if (flash_ms[t] && now - flash_ms[t] < 90u) fl |= 1u << t;
+    }
+    if (msg && now >= msg_until) { msg = 0; dirty = 1; }
+
+    /* the top line: pattern, tempo, what plays */
+    {
+        char h[40];
+        q = put(h, "SY1   P"); q = put_num2(q, (int32_t)S.cur + 1);
+        if (next_pat < NPAT) { q = put(q, " > "); q = put_num2(q, (int32_t)next_pat + 1); }
+        q = put(q, "   ");
+#ifdef SY_STRESS
+        q = put(q, "L"); q = put_num(q, (int32_t)ld_mean / 10, 0); q = put(q, " M"); q = put_num(q, (int32_t)ld_max / 10, 0); q = put(q, " K"); q = put_num(q, (int32_t)ld_keys, 0); q = put(q, "/"); put_num(q, (int32_t)ld_lastkey, 0);
+#else
+        if (msg) put(q, msg);
+        else {
+            if (ext_clock) q = put(q, "MIDI CLK");
+            else { q = put_num(q, S.tempo, 0); q = put(q, " BPM"); }
+            put(q, rec ? "   REC" : playing ? "   PLAY" : "   STOP");
+        }
+#endif
+        if (full || !same(h, head_shown)) {
+            put(head_shown, h);
+            H->cv_begin(240, 22, C_HEAD);
+            H->cv_text(6, 3, 0, h, 0xFFFFu);
+            H->cv_blit(0, 0);
+        }
+    }
+    /* the tracks: a row each */
+    for (t = 0; t < NT; t++) {
+        const pat_t *pt = &S.pat[S.cur];
+        uint32_t key = (uint32_t)pt->on[t] ^ ((uint32_t)pt->acc[t] << 16) ^ ((uint32_t)S.len << 8) ^ (S.cur << 12)
+                       ^ ((uint32_t)(t == sel) << 28) ^ ((S.mute >> t & 1u) << 29) ^ ((fl >> t & 1u) << 31);
+        if (key != row_shown[t] || full) { row_shown[t] = key; draw_row(t, fl >> t & 1u); }
+    }
+    /* the playhead */
+    if (step_now != ph_shown) {
+        uint8_t s = step_now;
+        ph_shown = s;
+        H->cv_begin(240, 4, C_BG);
+        if (s < NS) H->cv_rect(X_GRID + (int32_t)s * W_CELL + 1, 0, W_CELL - 2, 4, C_HEAD);
+        H->cv_blit(0, Y_PH + 1);
+    }
+    /* below: the selected track and its knobs (or the sequencer's) */
+    if (dirty || full) {
         dirty = 0;
-        q = put(v, "CH "); q = put_num(q, (int32_t)sel + 1, 0); q = put(q, page == 2u ? "  P3" : page ? "  P2" : "  P1");
-        line(0, 0, "SY1", v, 0xFFFFu, C_HEAD, full);
-        line(1, 24, "PRESET", msg ? msg : SY_PRESET[S.preset[sel]].name, C_INK, C_BG, full);
-        if (page != 1u) {
-            v[0] = (char)('A' + p->mode); v[1] = 0;
-            line(2, 48, "MODE", v, C_INK, C_BG, full);
-            q = put_num(v, p->fine, 1); put(q, " CT");
-            line(3, 68, "FINE", v, C_INK, C_BG, full);
-        }
-        if (!page) {
-            put_note(v, p->note);          line(4, 96, "TUNE", v, C_INK, C_BG, full);
-            put_num(v, p->decay, 0);       line(5, 116, "DECAY", v, C_INK, C_BG, full);
-            put_num(v, p->width, 0);       line(6, 136, "WIDTH", v, C_INK, C_BG, full);
-            put_num(v, p->level, 0);       line(7, 156, "LEVEL", v, C_INK, C_BG, full);
-        } else if (page == 2u) {
-            put_num(v, p->cmos, 0);        line(4, 96, "CMOS", v, C_INK, C_BG, full);
-            put_num(v, p->hold, 0);        line(5, 116, "HOLD", v, C_INK, C_BG, full);
-            q = put_num(v, p->o2, 1); put(q, " ST");
-            line(6, 136, "OSC2", v, C_INK, C_BG, full);
-            put_num(v, p->xmod, 0);        line(7, 156, "X-MOD", v, C_INK, C_BG, full);
+        draw_track_line(full);
+        if (page == 3u) {
+            q = put(v1, "P"); put_num2(q, (int32_t)S.cur + 1);
+            draw_pairs(1, "PATTERN", v1, "KEYS", acc_mode ? "ACCENT" : "STEPS", full);
+            put_num(v1, S.tempo, 0);
+            q = put_num(v2, S.swing, 0); put(q, "%");
+            draw_pairs(2, "TEMPO", v1, "SWING", v2, full);
+            put_num(v1, S.len, 0); put_num(v2, S.voices, 0);
+            draw_pairs(3, "LENGTH", v1, "VOICES", v2, full);
+        } else if (page == 1u) {
+            draw_pairs(1, "SWEEP", DIR[p->sw_dir + 1], "LFO", WAVE[p->lfo_wave < 3u ? p->lfo_wave : 0], full);
+            put_num(v1, p->sw_speed, 0); put_num(v2, p->sw_range, 0);
+            draw_pairs(2, "SPEED", v1, "RANGE", v2, full);
+            put_num(v1, p->lfo_speed, 0); put_num(v2, p->lfo_depth, 0);
+            draw_pairs(3, "LFO SPD", v1, "LFO DEP", v2, full);
         } else {
-            line(2, 48, "SWEEP", DIR[p->sw_dir + 1], C_INK, C_BG, full);
-            line(3, 68, "LFO WAVE", WAVE[p->lfo_wave < 3u ? p->lfo_wave : 0], C_INK, C_BG, full);
-            put_num(v, p->sw_speed, 0);    line(4, 96, "SPEED", v, C_INK, C_BG, full);
-            put_num(v, p->sw_range, 0);    line(5, 116, "RANGE", v, C_INK, C_BG, full);
-            put_num(v, p->lfo_speed, 0);   line(6, 136, "LFO SPEED", v, C_INK, C_BG, full);
-            put_num(v, p->lfo_depth, 0);   line(7, 156, "LFO DEPTH", v, C_INK, C_BG, full);
-        }
-        line(8, 180, "S&H", p->sh ? "ON" : "OFF", C_INK, C_BG, full);
-        q = put(v, "OCT "); put_num(q, (int32_t)oct - 2, 1);
-        line(9, 220, "MIDI 1 / 2", v, C_DIM, C_BG, full);
-    }
-    for (c = 0; c < NCH; c++) {                 /* each channel's level: a bar, as the SY-1's trigger lamps */
-        int32_t a = SYV[c].on ? SYV[c].a : 0, w = a * 100 / 32768;
-        int8_t lv = (int8_t)(w / 4);
-        if (lv != lvl_shown[c] || full) {
-            lvl_shown[c] = lv;
-            H->fill(8 + (int32_t)c * 116, 202, 108, 12, C_DIM);
-            if (w > 0) H->fill(8 + (int32_t)c * 116, 202, w * 108 / 100, 12, c == sel ? C_ACT : C_INK);
+            v1[0] = (char)('A' + p->mode); v1[1] = 0;
+            q = put_num(v2, p->fine, 1); put(q, " CT");
+            draw_pairs(1, "MODE", v1, "FINE", v2, full);
+            if (!page) {
+                put_note(v1, p->note); put_num(v2, p->decay, 0);
+                draw_pairs(2, "TUNE", v1, "DECAY", v2, full);
+                put_num(v1, p->width, 0); put_num(v2, p->level, 0);
+                draw_pairs(3, "WIDTH", v1, "LEVEL", v2, full);
+            } else {
+                put_num(v1, p->cmos, 0); put_num(v2, p->hold, 0);
+                draw_pairs(2, "CMOS", v1, "HOLD", v2, full);
+                q = put_num(v1, p->o2, 1); put(q, " ST"); put_num(v2, p->xmod, 0);
+                draw_pairs(3, "OSC2", v1, "X-MOD", v2, full);
+            }
         }
     }
-    /* LEDs: PLAY / REC the triggers (lit while that channel's hit is loud), SEL the channel, EDIT page 2, FX S&H,
-     * LFO blinks at the selected channel's LFO */
-    for (c = 0; c < NCH; c++) {
-        if (trig[c]) { trig[c] = 0; trig_ms[c] = now; }
-        H->led(c ? HB_BTN_REC : HB_BTN_PLAY, now - trig_ms[c] < 80u);
+
+    /* LEDs, only where they change: the step keys show the selected track's steps (the playhead lights an
+     * empty step dimly and blinks a full one out), the track keys the selected track and each hit */
+    {
+        static uint8_t led_shown[64], led_init;
+        uint8_t want[64];
+        uint32_t i, s = step_now, len = S.len ? S.len : NS;
+        const pat_t *pt = &S.pat[S.cur];
+        memset(want, 0, sizeof want);
+        for (i = 0; i < NS; i++) {
+            uint32_t on = i < len ? pt->on[sel] >> i & 1u : 0u;
+            want[HB_LED_KEY(i)] = (uint8_t)(i == s ? (on ? 0u : 2u) : on);
+        }
+        for (t = 0; t < NT; t++) want[HB_LED_KEY(KEY_TRACK + t)] = (uint8_t)(t == sel ? 1u : (fl >> t & 1u) ? 2u : 0u);
+        want[HB_BTN_PLAY] = playing;
+        want[HB_BTN_REC] = rec;
+        want[HB_BTN_FX] = acc_mode;
+        want[HB_BTN_SEQ] = (uint8_t)(S.mute >> sel & 1u);
+        want[HB_BTN_EDIT] = page != 0u;
+        want[HB_BTN_LFO] = (uint8_t)(playing && s < NS && (s & 3u) == 0u);   /* the beat */
+        for (i = 0; i < HB_LED_KEY(27); i++) {
+            if (led_init && want[i] == led_shown[i]) continue;
+            led_shown[i] = want[i];
+            H->led(i, want[i]);
+        }
+        led_init = 1;
     }
-    H->led(HB_BTN_SEL, sel);
-    H->led(HB_BTN_EDIT, page != 0u);
-    H->led(HB_BTN_FX, p->sh);
-    H->led(HB_BTN_LFO, p->lfo_wave && (int32_t)SYV[sel].lfo < 0);
-    (void)func;
 }
 
 /* ================================================================ start and stop */
 
 static int init(const hb_host_t *h)
 {
-    uint32_t c;
+    uint32_t t;
     H = h;
-    if (H->bank_load(&S, sizeof S) != 0 || S.magic != STORE_MAGIC || S.version != STORE_VERSION) {
-        memset(&S, 0, sizeof S);
-        load_preset(0, 1);                      /* KICK on 1, SNARE on 2: something to hit at once */
-        load_preset(1, 8);
-    }
-    for (c = 0; c < NCH; c++) {                 /* (a damaged record: back into range) */
-        sy_patch_t *p = &S.p[c];
+    if (H->bank_load(&S, sizeof S) != 0 || S.magic != STORE_MAGIC || S.version != STORE_VERSION) kit_defaults();
+    for (t = 0; t < NT; t++) {                  /* (a damaged record: back into range) */
+        sy_patch_t *p = &S.p[t];
         if (p->mode > 5u) p->mode = 0;
         if (p->sw_dir < -1 || p->sw_dir > 1) p->sw_dir = 0;
         if (p->lfo_wave > 2u) p->lfo_wave = 0;
         if (p->note < 24u || p->note > 96u) p->note = 60;
         if (p->fine < -50 || p->fine > 50) p->fine = 0;
         if (p->o2 < -24 || p->o2 > 24) p->o2 = 0;
-        if (S.preset[c] >= SY_NPRESET) S.preset[c] = 0;
+        if (S.preset[t] >= SY_NPRESET) S.preset[t] = 0;
     }
+    if (S.tempo < 40u || S.tempo > 240u) S.tempo = 120;
+    if (S.swing < 50u || S.swing > 75u) S.swing = 50;
+    if (S.len < 1u || S.len > NS) S.len = NS;
+    if (S.voices < 1u || S.voices > NT) S.voices = NT;
+    if (S.cur >= NPAT) S.cur = 0;
     sy_init(H->rand ? H->rand() : 0x5EED1u);    /* each power-on its own component spread */
-    sel = 0; page = 0; oct = 2;
+    sel = 0; page = 0; rec = 0; acc_mode = 0;
+    playing = 0; step_now = 0xFF; next_pat = 0xFF; ext_clock = 0;
     dirty = 1;
+#ifdef SY_STRESS
+    kit_defaults();
+    play_cmd = 1;
+#endif
     return 0;
 }
 

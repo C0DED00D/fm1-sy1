@@ -75,6 +75,8 @@ static const sy_patch_t SY_PRESET[] = {
     {"SNARE",     5,  28,  0, 101, 113,   0,  -1,  64,   0,  0,   0,  0, 105,   0,  20,  0,   0},
     {"RANDOM",    0,  60,  0,  60,  80,   0,   0,   0,   0,  0,  60,  1, 100,   0,   0,  0,   0},
     {"UFO",       1,  55,  0, 115,  90,  90,   1,  15,  75,  1,  30,  0, 100,   0,   0,  0,   0},
+    {"HI TOM",    0,  45,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110,   0,   0,  0,   0},
+    {"OPEN HAT",  5,  46,  0,  90, 127,  28,  -1,  44,   0,  0,   0,  0, 100,   0,   0,  0,   0},
 };
 #define SY_NPRESET (sizeof SY_PRESET / sizeof SY_PRESET[0])
 
@@ -128,6 +130,7 @@ typedef struct {
     int32_t tol_cv, tol_c2, tol_spread;         /* component tolerance: fixed per voice */
     int32_t tol_rise1, tol_rise2;
     uint32_t age;
+    uint8_t fade;                               /* cut short (a choke, or a voice taken): fading out over ~4 ms */
 } sy_voice_t;
 static sy_voice_t SYV[SY_NV];
 
@@ -224,8 +227,12 @@ static CB_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint
     v->sh = q->sh ? (int32_t)(((int32_t)(sy_rand(&v->rnd) >> 16) - 32768) * (int32_t)q->lfo_depth / 127) * 2 : 0;
     v->gain = (int32_t)(vel > 127u ? 127u : vel) * 258;
     v->age = age;
+    v->fade = 0;
     v->on = 1;
 }
+
+/* voice k cut short, without a click (a choke, or its voice taken for another hit) */
+static CB_AUDIO void sy_fade(uint32_t k) { if (k < SY_NV && SYV[k].on) SYV[k].fade = 1; }
 
 static void sy_cut_all(void)
 {
@@ -298,6 +305,7 @@ static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
             a1 = (int32_t)(((int64_t)e * (v->gain * (int32_t)q->level / 127)) >> 15);
         }
         if (v->e2 >= (uint32_t)(15 * SY_OCT)) a1 = 0;   /* -90 dB: done after this chunk */
+        if (v->fade) { a1 = v->a >> 1; if (a1 < 32) a1 = 0; }   /* -6 dB a chunk: gone in ~4 ms, no click */
 
         /* across the chunk: the steps and the gain glide from where they were */
         di1 = ((int32_t)(i1n >> 4) - (int32_t)(v->inc1 >> 4)) / (int32_t)(n * SY_OS);   /* (>> 4: no overflow) */

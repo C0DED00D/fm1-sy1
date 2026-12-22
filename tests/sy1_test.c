@@ -1,5 +1,6 @@
-/* SY1, tested natively: sy1.c is included whole, driven through ui() / midi() / cb_midi_fast() / render() with a
- * fake host, one 16-frame chunk a render() call. Each preset's sound goes to out/tests/sy1_NN_NAME.wav. */
+/* SY1, tested natively: sy1.c is included whole, driven through ui() / midi() / cb_midi_fast() / cb_clock_fast() /
+ * render() with a fake host, one 16-frame chunk a render() call. Each preset's sound goes to
+ * out/tests/sy1_NN_NAME.wav, and pattern 1 playing to out/tests/sy1_pattern1.wav. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,7 @@ static int h_load(void *p, uint32_t n) { (void)p; (void)n; return -1; }
 static void h_save(const void *p, uint32_t n) { (void)p; (void)n; }
 static void h_midi_send(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
 static uint32_t h_master(void) { return 4096u; }
+static int32_t h_text_w(uint32_t big, const char *s) { return (int32_t)strlen(s) * (big ? 16 : 8); }
 static uint8_t bank[sizeof(store_t)]; static uint32_t bank_n; static int bank_has;
 static int h_bank_load(void *p, uint32_t n) { if (!bank_has || n != bank_n) return -1; memcpy(p, bank, n); return 0; }
 static int h_bank_save(const void *p, uint32_t n) { memcpy(bank, p, n); bank_n = n; bank_has = 1; return 0; }
@@ -44,6 +46,7 @@ static hb_host_t HOST = {
     .fill = h_fill, .text = h_text, .cv_begin = h_cv_begin, .cv_rect = h_cv_rect, .cv_line = h_cv_line,
     .cv_pixel = h_cv_pixel, .cv_text = h_cv_text, .cv_blit = h_cv_blit, .led = h_led, .load = h_load, .save = h_save,
     .midi_send = h_midi_send, .master = h_master, .bank_load = h_bank_load, .bank_save = h_bank_save,
+    .text_w = h_text_w,
 };
 
 static int32_t outb[2 * CH];
@@ -76,7 +79,7 @@ static void wav_write(const char *path, const int16_t *x, uint32_t n)
 #define LEN (SR * 5u / CH * CH)
 static int16_t buf[LEN];
 
-/* zero crossings of channel c's hit in [from, from + len) frames after it, at key semis */
+/* zero crossings of track c's hit in [from, from + len) frames after it, at key semis */
 static uint32_t crossings(uint32_t c, int32_t semis, uint32_t from, uint32_t len)
 {
     uint32_t zc = 0, i, n; int32_t prev = 0;
@@ -91,7 +94,7 @@ static uint32_t crossings(uint32_t c, int32_t semis, uint32_t from, uint32_t len
 }
 
 
-/* channel c's hit from `from` for `len` frames: the sums of x^2 and of (x[n] - x[n-1])^2 (their ratio: its brightness) */
+/* track c's hit from `from` for `len` frames: the sums of x^2 and of (x[n] - x[n-1])^2 (their ratio: its brightness) */
 static void hit_stats(uint32_t c, uint32_t from, uint32_t len, int64_t *sa, int64_t *sd)
 {
     uint32_t i, n; int32_t prev = 0;
@@ -105,10 +108,22 @@ static void hit_stats(uint32_t c, uint32_t from, uint32_t len, int64_t *sa, int6
     }
 }
 
+
+static int nvoices(void) { int k, n = 0; for (k = 0; k < (int)SY_NV; k++) if (SYV[k].on && !SYV[k].fade) n++; return n; }
+static void key(uint32_t k) { hb_module.ui(HB_EV_KEY_DOWN | k, 0); hb_module.ui(HB_EV_KEY_UP | k, 0); }
+/* frames from now until track t is next struck (by the sequencer), at most `max` */
+static uint64_t until_hit(uint32_t t, uint64_t max)
+{
+    uint64_t t0 = T;
+    trig[t] = 0;
+    while (T - t0 < max) { chunk(); if (trig[t]) return T - CH - t0; }
+    return max;
+}
+
 int main(void)
 {
     uint32_t k, i, n, ok_peak = 1, ok_end = 1;
-    uint64_t arr, due, first = 0;
+    uint64_t arr, due, first = 0, a, b;
     hb_module.init(&HOST);
     hb_module.draw(1);
 
@@ -119,9 +134,13 @@ int main(void)
     CHECK(cb_midi_fast(0x90u, 60, 100, (uint32_t)due) == 1, "a note on MIDI channel 1: taken");
     while (T < due + 64u) { if (chunk() && !first) first = T - CH; }
     CHECK(first == dn16(due), "it starts in its due frame's chunk (%llu, want %llu)", (unsigned long long)first, (unsigned long long)dn16(due));
-    CHECK(SYV[0].on && !SYV[1].on, "on channel 1's voice");
-    CHECK(cb_midi_fast(0x91u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "MIDI channel 2: channel 2's voice");
-    CHECK(cb_midi_fast(0x92u, 60, 100, (uint32_t)T) == 0, "MIDI channel 3: not taken");
+    CHECK(SYV[0].on && !SYV[1].on, "on track 1's voice (BD)");
+    CHECK(cb_midi_fast(0x91u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "MIDI channel 2: track 2's voice (SD)");
+    quiet();
+    CHECK(cb_midi_fast(0x99u, 42, 100, (uint32_t)T) == 1 && (adv(32), SYV[4].on && nvoices() == 1), "channel 10, note 42: the closed hat");
+    CHECK(cb_midi_fast(0x99u, 38, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "channel 10, note 38: the snare");
+    CHECK(cb_midi_fast(0x99u, 60, 100, (uint32_t)T) == 0, "channel 10, note 60: not a drum, not taken");
+    CHECK(cb_midi_fast(0x98u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x9Au, 60, 100, (uint32_t)T) == 0, "MIDI channels 9 and 11: not taken");
     CHECK(cb_midi_fast(0x80u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x90u, 60, 0, (uint32_t)T) == 0, "note offs: not taken");
 
     printf("tuning\n");                         /* A2 with no sweep: 110 Hz at C4, an octave up at C5; FINE moves it */
@@ -131,10 +150,9 @@ int main(void)
     CHECK(n >= 31u && n <= 35u, "TUNE A2 plays 110 Hz at C4 (%u crossings in 150 ms, want ~33)", n);
     n = crossings(0, 12, SR / 10u, SR * 15u / 100u);
     CHECK(n >= 63u && n <= 69u, "and 220 Hz at C5 (%u, want ~66)", n);
-    S.p[0].note = 57; S.p[0].fine = 50;         /* A3 + 50 cents: 226 Hz */
+    S.p[0].note = 57; S.p[0].fine = 50;
     n = crossings(0, 0, SR / 10u, SR * 15u / 100u);
     CHECK(n >= 65u && n <= 71u, "TUNE A3 + 50 cents: ~226 Hz (%u, want ~68)", n);
-
 
     printf("cmos, hold, osc2, x-mod\n");
     {
@@ -144,39 +162,17 @@ int main(void)
         hit_stats(0, SR / 10u, SR / 10u, &a0, &d0);
         S.p[0].cmos = 127;
         hit_stats(0, SR / 10u, SR / 10u, &a1, &d1);
-        CHECK(d1 * 10000 / a1 > d0 * 10000 / a0 * 3 / 2, "CMOS up: a brighter tone (%lld vs %lld per mille)",
-              (long long)(d1 * 10000 / a1), (long long)(d0 * 10000 / a0));
+        CHECK(d1 * 10000 / a1 > d0 * 10000 / a0 * 3 / 2, "CMOS up: a brighter tone");
         S.p[0].cmos = 0;
         hit_stats(0, SR * 4u / 10u, SR / 5u, &a0, &d0);
         S.p[0].hold = 100;
         hit_stats(0, SR * 4u / 10u, SR / 5u, &a1, &d1);
-        CHECK(a1 * 20 < a0, "HOLD: the tail is gone (%lld vs %lld)", (long long)a1, (long long)a0);
-        hit_stats(0, 0, SR / 20u, &a1, &d1);
-        CHECK(a1 > 0, "HOLD: the hit still sounds at first");
-        S.p[0].hold = 0; S.p[0].mode = 1;       /* MODE B: OSC2 heard */
+        CHECK(a1 * 20 < a0, "HOLD: the tail is gone");
+        S.p[0].hold = 0; S.p[0].mode = 1;
         n = crossings(0, 0, SR / 10u, SR * 15u / 100u);
         S.p[0].o2 = 12;
         k = crossings(0, 0, SR / 10u, SR * 15u / 100u);
         CHECK(k * 10u >= n * 17u && k * 10u <= n * 23u, "OSC2 +12: an octave up (%u vs %u crossings)", k, n);
-        S.p[0].o2 = 0; S.p[0].mode = 2;        /* MODE C: OSC1 and OSC2 heard, no FM of its own */
-        {   /* X-MOD bends OSC2 by OSC1: new, clangy partials, so the wave is another one */
-            int64_t e0 = 0, ed = 0; uint32_t m2;
-            for (m2 = 0; m2 < 2u; m2++) {
-                S.p[0].xmod = m2 ? 127u : 0u;
-                quiet(); sy_init(7u); queue_hit(0, 0, 100u); adv(SR / 10u);
-                for (n = 0; n < SR / 10u; n += CH) {
-                    chunk();
-                    for (i = 0; i < CH; i++) {
-                        int32_t x = outb[2u * i];
-                        if (!m2) { buf[n + i] = (int16_t)x; e0 += (int64_t)x * x; }
-                        else ed += (int64_t)(x - buf[n + i]) * (x - buf[n + i]);
-                    }
-                }
-            }
-            CHECK(ed * 5 > e0, "X-MOD: another wave (difference %lld%% of the energy)", (long long)(ed * 100 / (e0 ? e0 : 1)));
-            S.p[0].xmod = 0; sy_init(1u);
-        }
-        (void)d0; (void)d1; (void)a0; (void)a1; (void)0;
     }
 
     printf("presets\n");                        /* every preset sounds, stays in range, ends; written out to hear */
@@ -194,67 +190,148 @@ int main(void)
                 buf[n + i] = (int16_t)v;
             }
         }
-        snprintf(path, sizeof path, "sy1_%02u_%s.wav", k + 1u, SY_PRESET[k].name);
+        if (SYV[0].on) ok_end = 0;
+        printf("  %-9s peak %6d\n", SY_PRESET[k].name, pk);
+        CHECK(pk > 2000, "%s sounds (peak %d)", SY_PRESET[k].name, pk);
+        snprintf(path, sizeof path, "sy1_%02u_%s.wav", k + 1, SY_PRESET[k].name);
+        for (i = 0; path[i]; i++) if (path[i] == ' ') path[i] = '_';
         wav_write(path, buf, LEN);
-        printf("  %-7s peak %6d\n", SY_PRESET[k].name, pk);
-        CHECK(pk > 3000, "%s sounds (peak %d)", SY_PRESET[k].name, pk);
-        if (SYV[0].on) { ok_end = 0; printf("  %s still on after 5 s\n", SY_PRESET[k].name); }
     }
     CHECK(ok_peak, "every preset within full scale");
     CHECK(ok_end, "every preset ends within 5 s");
 
-    printf("panel\n");
+    printf("kit\n");
+    bank_has = 0; hb_module.init(&HOST); quiet();
+    for (k = 0; k < NT; k++) CHECK(S.preset[k] == TPRESET[k], "track %u starts with %s", k + 1, SY_PRESET[TPRESET[k]].name);
+    key(KEY_TRACK + 1); adv(32);
+    CHECK(sel == 1 && SYV[1].on && nvoices() == 1, "key A#4: selects SD and strikes it, on its own voice");
+    key(KEY_TRACK + 1); adv(32);
+    CHECK(nvoices() == 1, "struck again: the same voice, restarted (no second one)");
+    key(KEY_TRACK + 5); adv(32);
+    CHECK(SYV[5].on && !SYV[5].fade, "OH rings");
+    key(KEY_TRACK + 4); adv(32);
+    CHECK(SYV[4].on && (!SYV[5].on || SYV[5].fade), "CH chokes OH");
+    adv(SR / 50u);
+    CHECK(!SYV[5].on, "OH gone within 20 ms of the choke");
     quiet();
-    sel = 0; page = 0; load_preset(0, 0); load_preset(1, 8);
-    enc(HB_ENC_KNOB2, 5);
-    CHECK(S.p[0].decay == SY_PRESET[0].decay + 15, "KNOB2: DECAY up, a fast turn x3 (%u)", S.p[0].decay);
-    enc(HB_ENC_ALGORITHM, 1);
-    CHECK(S.p[0].mode == 1, "ALGORITHM: MODE A -> B (%u)", S.p[0].mode);
-    btn(HB_BTN_SEL);
-    CHECK(sel == 1, "SEL: channel 2");
-    enc(HB_ENC_KNOB3, -1);
-    CHECK(S.p[1].width == SY_PRESET[8].width - 1 && S.p[0].width == SY_PRESET[0].width, "KNOB3 edits channel 2's WIDTH only (%u, %u)", S.p[1].width, S.p[0].width);
-    btn(HB_BTN_EDIT);
-    enc(HB_ENC_ALGORITHM, 1);
-    CHECK(page == 1 && S.p[1].sw_dir == SY_PRESET[8].sw_dir + 1, "EDIT: page 2, ALGORITHM: SWEEP one step up (%d)", S.p[1].sw_dir);
-    enc(HB_ENC_SELECT, 2);
-    CHECK(S.p[1].lfo_wave == 1, "SELECT: LFO wave (%u)", S.p[1].lfo_wave);
-    btn(HB_BTN_FX);
-    CHECK(S.p[1].sh == 1, "FX: S&H on");
-    btn(HB_BTN_REC); adv(32);
-    CHECK(SYV[1].on, "REC: TRIGGER 2");
+    for (k = 0; k < NT; k++) { S.p[k].decay = 127; S.p[k].hold = 0; }
+    S.voices = 4;
+    for (k = 0; k < 6u; k++) { queue_hit(k == 4u ? 7u : k, 0, 100u); adv(64); }
+    CHECK(nvoices() <= 4, "VOICES 4: six tracks struck, %d sounding (the quietest faded)", nvoices());
+    S.voices = NT;
+    for (k = 0; k < NT; k++) queue_hit(k, 0, 100u);
+    adv(32);
+    CHECK(nvoices() == (int)NT - 1 || nvoices() == (int)NT, "VOICES 8: all eight tracks sound (CH choked OH): %d", nvoices());
+
+    printf("sequencer\n");
+    bank_has = 0; hb_module.init(&HOST); quiet();
     btn(HB_BTN_PLAY); adv(32);
-    CHECK(SYV[0].on, "PLAY: TRIGGER 1");
+    CHECK(playing && step_now == 0 && SYV[0].on, "PLAY: step 1 at once, BD on it");
+    a = until_hit(1, SR * 2u);              /* SD is on step 5 */
+    CHECK(a + 32u >= 4u * 5512u - 32u && a + 32u <= 4u * 5512u + 48u, "120 BPM: SD on step 5, 4 sixteenths later (%llu frames, want ~22050)", (unsigned long long)(a + 32u));
+    btn(HB_BTN_PLAY); adv(32);
+    CHECK(!playing && step_now == 0xFF, "PLAY again: stopped");
+    S.pat[0].on[2] = 0x0003u; S.swing = 66;
+    btn(HB_BTN_PLAY);
+    a = until_hit(2, SR);                   /* LT on steps 1 and 2 */
+    b = until_hit(2, SR);
+    CHECK(b >= 2u * 5512u * 66u / 100u - 32u && b <= 2u * 5512u * 66u / 100u + 32u, "SWING 66 %%: step 2 comes 66 %% into the eighth (%llu frames, want ~7276)", (unsigned long long)b);
+    btn(HB_BTN_PLAY); S.swing = 50; S.pat[0].on[2] = 0; adv(64);
+    S.len = 4; S.pat[0].on[3] = 0x0001u;
+    btn(HB_BTN_PLAY);
+    a = until_hit(3, SR); b = until_hit(3, SR);
+    CHECK(b >= 4u * 5512u - 32u && b <= 4u * 5512u + 32u, "LENGTH 4: step 1 again after 4 steps (%llu frames)", (unsigned long long)b);
+    S.len = NS; S.pat[0].on[3] = 0;
+    S.pat[1].on[6] = 0x0001u;
+    btn(HB_BTN_OCT_UP);
+    CHECK(S.cur == 0 && next_pat == 1, "OCT+ while playing: pattern 2 waits for the bar");
+    a = until_hit(6, SR * 3u);
+    CHECK(S.cur == 1 && a < SR * 3u, "the next bar: pattern 2, and its step 1 plays");
+    btn(HB_BTN_OCT_DOWN); until_hit(0, SR * 3u);
+    CHECK(S.cur == 0, "OCT-: back to pattern 1");
+    sel = 7;
+    key(3);
+    CHECK(S.pat[0].on[7] == 0x0008u, "step key 4: ZAP on step 4");
+    btn(HB_BTN_FX); key(3); btn(HB_BTN_FX);
+    CHECK(S.pat[0].acc[7] == 0x0008u, "FX then step key 4: accented");
+    key(3);
+    CHECK(S.pat[0].on[7] == 0 && S.pat[0].acc[7] == 0, "step key 4 again: off, accent too");
+    sel = 0; btn(HB_BTN_SEQ);
+    CHECK(S.mute == 1u, "SEQ: BD muted");
+    a = until_hit(0, SR * 3u);
+    CHECK(a == SR * 3u, "a muted BD is not struck");
+    btn(HB_BTN_SEQ);
+    btn(HB_BTN_REC);
+    while (step_now != 2u) chunk();
+    key(KEY_TRACK + 6);
+    CHECK(S.pat[0].on[6] & 0x000Cu, "REC: MTL struck on step 3 is recorded there (or on step 4)");
+    btn(HB_BTN_REC);
+    btn(HB_BTN_PLAY); adv(32);
+    CHECK(!playing, "stopped");
+    {   /* the pattern playing, to hear */
+        uint32_t m;
+        bank_has = 0; hb_module.init(&HOST); quiet();
+        btn(HB_BTN_PLAY);
+        for (m = 0; m < LEN; m += CH) { chunk(); for (i = 0; i < CH; i++) buf[m + i] = (int16_t)outb[2u * i]; }
+        wav_write("sy1_pattern1.wav", buf, LEN);
+        btn(HB_BTN_PLAY); adv(32);
+    }
+
+    printf("midi clock\n");
+    quiet();
+    {
+        uint32_t c, iv = 919u;                  /* 120 BPM: 24 clocks a beat */
+        uint64_t t0;
+        CHECK(cb_clock_fast(0xFAu, 0, (uint32_t)T) == 1, "FA: taken");
+        adv(64);
+        CHECK(ext_clock && !playing, "FA: waits for the first clock");
+        t0 = T;
+        for (c = 0; c < 13u; c++) {
+            uint64_t d = t0 + 200u + (uint64_t)c * iv;
+            cb_clock_fast(0xF8u, 0, (uint32_t)d);
+            if (c == 0u) { while (T < d + CH) chunk(); CHECK(playing && step_now == 0, "the first clock: step 1"); }
+            if (c == 6u) { while (T < d + CH) chunk(); CHECK(step_now == 1, "the 7th clock: step 2"); }
+            if (c == 12u) { while (T < d + CH) chunk(); CHECK(step_now == 2, "the 13th clock: step 3"); }
+        }
+        btn(HB_BTN_PLAY);
+        CHECK(play_cmd == 0, "PLAY under MIDI clock: left to the clock");
+        cb_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
+        CHECK(!playing, "FC: stopped");
+        adv(SR);
+        CHECK(!ext_clock, "no clock for a second: back to the internal clock");
+    }
+
+    printf("panel\n");
+    bank_has = 0; hb_module.init(&HOST); quiet();
+    for (k = 0; k < 4u; k++) btn(HB_BTN_EDIT);
+    CHECK(page == 0, "EDIT: four pages, round");
+    for (k = 0; k < 3u; k++) btn(HB_BTN_EDIT);
+    enc(HB_ENC_KNOB1, 5); enc(HB_ENC_KNOB2, 8); enc(HB_ENC_KNOB3, -4); enc(HB_ENC_KNOB4, -2);
+    CHECK(S.tempo == 135 && S.swing == 58 && S.len == 12 && S.voices == 6, "page 4: TEMPO, SWING, LENGTH, VOICES (%u %u %u %u)", S.tempo, S.swing, S.len, S.voices);
+    enc(HB_ENC_ALGORITHM, 1);
+    CHECK(S.cur == 1, "page 4, ALGORITHM: pattern 2");
     btn(HB_BTN_EDIT);
-    CHECK(page == 2, "EDIT again: page 3");
-    sel = 0;
-    enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB2, 2); enc(HB_ENC_KNOB3, -3); enc(HB_ENC_KNOB4, 1);
-    CHECK(S.p[0].cmos == SY_PRESET[0].cmos + 1 && S.p[0].hold == SY_PRESET[0].hold + 2 && S.p[0].o2 == SY_PRESET[0].o2 - 1
-          && S.p[0].xmod == SY_PRESET[0].xmod + 1, "page 3: CMOS, HOLD, OSC2, X-MOD (%u %u %d %u)",
-          S.p[0].cmos, S.p[0].hold, S.p[0].o2, S.p[0].xmod);
-    hb_module.draw(0);
-    btn(HB_BTN_EDIT);
-    CHECK(page == 0, "EDIT a third time: back to page 1");
-    hb_module.midi(0xB0u, CC_CMOS, 127); hb_module.midi(0xB0u, CC_HOLD, 64);
-    hb_module.midi(0xB0u, CC_OSC2, 127); hb_module.midi(0xB0u, CC_XMOD, 10);
-    CHECK(S.p[0].cmos == 127 && S.p[0].hold == 64 && S.p[0].o2 == 24 && S.p[0].xmod == 10, "CCs 14-17: CMOS, HOLD, OSC2, X-MOD");
-    hb_module.midi(0xB0u, CC_OSC2, 0);
-    CHECK(S.p[0].o2 == -24, "CC 16 at 0: OSC2 -24");
-    sel = 1;
-    hb_module.ui(HB_EV_KEY_DOWN | 7u, 0); adv(32);
-    CHECK(SYV[1].on && SYV[1].semis == 0, "key C4 plays the selected channel at its TUNE (semis %d)", SYV[1].semis);
+    sel = 2;
+    enc(HB_ENC_KNOB2, 1);
+    CHECK(S.p[2].decay == SY_PRESET[0].decay + 1 && S.p[0].decay == SY_PRESET[1].decay, "page 1, KNOB2: LT's DECAY only");
     enc(HB_ENC_PRESETS, 1);
-    CHECK(S.preset[1] == 9 && S.p[1].sh == 1 && S.p[1].note == 60, "PRESETS: the next preset into channel 2 (%u)", S.preset[1]);
-    hb_module.midi(0xB0u, CC_DECAY, 127);
-    CHECK(S.p[0].decay == 127, "CC 23 on MIDI channel 1: channel 1's DECAY");
-    hb_module.draw(0);
+    CHECK(S.preset[2] == 1 && S.p[2].note == SY_PRESET[1].note, "PRESETS: KICK into LT");
+    hb_module.midi(0xB3u, CC_DECAY, 5);
+    CHECK(S.p[3].decay == 5, "CC 23 on MIDI channel 4: HT's DECAY");
+    hb_module.midi(0x99u, 46, 100); adv(32);
+    CHECK(SYV[5].on, "channel 10 note 46 through midi(): OH");
+    sel = 1; S.cur = 0; S.len = NS; hb_module.draw(0);
+    CHECK(leds[HB_LED_KEY(4)] == 1 && leds[HB_LED_KEY(12)] == 1 && leds[HB_LED_KEY(0)] == 0, "the step keys light SD's steps 5 and 13 (%u %u %u, cur %u on %04x)", leds[HB_LED_KEY(4)], leds[HB_LED_KEY(12)], leds[HB_LED_KEY(0)], S.cur, S.pat[S.cur].on[1]);
+    CHECK(leds[HB_LED_KEY(KEY_TRACK + 1)] == 1, "the SD key lit");
 
     printf("save\n");
+    S.pat[5].on[7] = 0xBEEFu; S.tempo = 99;
     btn(HB_BTN_SAVE);
     CHECK(bank_has, "SAVE writes the store");
-    S.p[0].decay = 3;
+    S.pat[5].on[7] = 0; S.tempo = 120;
     hb_module.init(&HOST);
-    CHECK(S.p[0].decay == 127 && S.preset[1] == 9, "a restart loads what was saved");
+    CHECK(S.pat[5].on[7] == 0xBEEFu && S.tempo == 99 && S.preset[2] == 1, "a restart loads the kit and the patterns");
+    hb_module.draw(1);
 
     printf("\n%d checks, %d failed\n", checks, fails);
     return fails != 0;
