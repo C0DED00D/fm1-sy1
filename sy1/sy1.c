@@ -81,6 +81,7 @@ static volatile uint8_t next_pat = 0xFF;        /* a pattern to change to at the
 static volatile uint16_t rec_skip;              /* tracks recorded onto the coming step: not struck again there */
 static volatile uint8_t rec_skip_step;
 static int32_t sq_left, sq_len;                 /* frames (Q8) to the next step, and this step's length */
+static uint32_t sq_pair, sq_first, sq_rem;      /* this pair of steps' length, its first step's, the carry (no drift) */
 static uint32_t ck_cnt, ck_since = SR, ck_iv = 1837u * 256u, ck_armed;   /* the external clock */
 static int32_t ck_wait = -1;                    /* frames (Q8) to a swung step under the external clock */
 static uint32_t ck_pend;                        /* ... and that step */
@@ -167,12 +168,19 @@ static CB_AUDIO uint32_t next_step(void)
 static CB_AUDIO uint32_t swing_pc(void) { return S.swing < 50u ? 50u : S.swing > 75u ? 75u : S.swing; }
 
 /* this step's length under the internal clock, frames Q8: a pair of steps is an eighth note, SWING % of it the
- * first */
+ * first. The eighth's fraction of 1/256 frame is carried over, so the steps keep to the tempo exactly over any
+ * length of time. (32-bit sums only: no division helper from flash in the audio interrupt.) */
 static CB_AUDIO int32_t step_len(uint32_t s)
 {
     uint32_t bpm = S.tempo < 40u ? 40u : S.tempo, sw = swing_pc();
-    uint32_t pair = SR * 30u * 256u / bpm;
-    return (int32_t)((s & 1u) ? pair * (100u - sw) / 100u : pair * sw / 100u);
+    if (!(s & 1u) || !sq_pair) {                /* a new pair */
+        sq_pair = SR * 30u * 256u / bpm;
+        sq_rem += SR * 30u * 256u % bpm;
+        if (sq_rem >= bpm) { sq_rem -= bpm; sq_pair++; }
+        sq_first = sq_pair * sw / 100u;
+        return (int32_t)sq_first;
+    }
+    return (int32_t)(sq_pair - sq_first);
 }
 
 static CB_AUDIO void seq_stop(void) { playing = 0; step_now = 0xFF; ck_wait = -1; }
@@ -183,7 +191,7 @@ static CB_AUDIO void seq_chunk(uint32_t f0)
     uint32_t c = play_cmd;
     if (c) {
         play_cmd = 0;
-        if (c == 1u && !ext_clock) { playing = 1; step_now = 0xFF; sq_left = 0; }
+        if (c == 1u && !ext_clock) { playing = 1; step_now = 0xFF; sq_left = 0; sq_pair = 0; sq_rem = 0; }
         if (c == 2u) seq_stop();
     }
     /* the external clock: 6 clocks a step, the first after FA starting the bar */
@@ -232,7 +240,7 @@ static CB_AUDIO void seq_chunk(uint32_t f0)
         sq_len = step_len(n);
         sq_left += sq_len;
     }
-    step_frac = (uint8_t)(255 - (int32_t)((int64_t)sq_left * 255 / (sq_len ? sq_len : 1)));
+    step_frac = (uint8_t)((((uint32_t)(sq_len - sq_left) >> 8) * 255u) / (((uint32_t)sq_len >> 8) + 1u));
 }
 
 #ifdef SY_STRESS

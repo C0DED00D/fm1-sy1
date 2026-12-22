@@ -259,6 +259,21 @@ def sc_save():
     c = run('save_c', Script(), 1500)
     check(c.preset == [1, 8, 0, 11, 7, 12, 4, 2] and c.tempo == 120, 'with nothing saved: the kit and 120 BPM')
 
+def sc_save_playing():
+    """SAVE while the pattern plays: the flash is written while the audio keeps running"""
+    fl = os.path.join(HERE, 'runs', 'flash_playing.bin')
+    if os.path.exists(fl): os.remove(fl)
+    s = Script(); t = 1600
+    s.press(t, 'PLAY'); t += 3000
+    s.press(t, 'SAVE'); t += 4000
+    s.press(t, 'PLAY')
+    st = run('save_playing', s, t + 500, flash=fl)
+    ch = [x['frame'] for x in st.strikes(4, src=2)]
+    gaps = np.diff(ch) / STEP120 if len(ch) > 2 else [99]
+    check(len(ch) >= 12 and max(gaps) < 4.1, f'CH kept time through the SAVE ({len(ch)} hits, longest gap {max(gaps):.2f} steps)')
+    b = run('save_playing_b', Script(), 1500, flash=fl)
+    check(b.on(0, 0) == 0x1111 and b.tempo == 120, 'what was saved while playing loads after power-on')
+
 def sc_midi():
     """CCs on channels 1..8; MIDI clock: start, tempo change, stop, continue, the clock going away"""
     s = Script(); t = 1600
@@ -309,6 +324,7 @@ def run_defaults():
 def sc_soak():
     """10 minutes at 160 BPM, every track busy, swing, knobs moved now and then: drift, stuck notes, the worst load"""
     s = Script(); t = 1600
+    s.press(t, 'OCTUP'); t += 300             # pattern 2: empty, so the steps below are exactly these
     pat = {16: (0, 4, 8, 12, 14), 17: (4, 12, 15), 18: (6, 10), 19: (7, 11), 20: tuple(range(0, 16, 2)), 21: (3, 7, 11, 15), 22: (5, 13), 23: (9, 2)}
     for trk, steps in pat.items():
         s.key(t, trk); t += 150
@@ -366,7 +382,7 @@ def sc_worst():
     check(not any(st.voice_on), 'stopped: every voice ended')
     st.lcd(os.path.join(HERE, 'shots', 'worst.png'))
 
-SCENARIOS = dict(tracks=sc_tracks, pages=sc_pages, presets=sc_presets, sequencer=sc_sequencer, save=sc_save, midi=sc_midi,
+SCENARIOS = dict(tracks=sc_tracks, pages=sc_pages, presets=sc_presets, sequencer=sc_sequencer, save=sc_save, save_playing=sc_save_playing, midi=sc_midi,
                  soak=sc_soak, worst=sc_worst)
 
 if __name__ == '__main__':
