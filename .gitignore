@@ -1,8 +1,13 @@
 # build output
 fw/build/
 out/
+# the Windows emulator, from tools/setup_emu.sh
+emu/
 # copied in from sy1/ by tools/fw_build.sh
 fw/app/sy1/
 # M-VAVE's SDK: clone it here (see README)
 third_party/
 __pycache__/
+# the bundle this repository came from
+*.bundle
+fm1-sy1*.bin

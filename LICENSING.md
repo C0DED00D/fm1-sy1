@@ -5,7 +5,7 @@ SY1 is free software under the GNU General Public License, version 3 only (`GPL-
 
 | Files | From | Licence |
 | --- | --- | --- |
-| `sy1/`, `fw/app/sy1_host.c`, `tests/`, `tools/fw_build.sh`, `tools/emu_test.sh` | SY1, the host from COWBELL | GPL-3.0-only |
+| `sy1/`, `fw/app/sy1_host.c`, `tests/`, `tools/` (but `fw_package.py`), `MANUAL.md`, `docs/`, `play.cmd` | SY1, the host from COWBELL | GPL-3.0-only |
 | `tools/fw_package.py` | a port of fm1_open's `sdk/Package.cs` | MIT, as the original: [LICENSES/fm1_open-THIRD_PARTY.md](LICENSES/fm1_open-THIRD_PARTY.md) |
 | `fw/app/` files marked `GPL-3.0-only WITH GPL-3.0-linking-exception` | M-VAVE's [fm1_open](https://github.com/m-vave/fm1_open) app | GPL-3.0-only with fm1_open's linking permission: [LICENSES/fm1_open-LICENSE.md](LICENSES/fm1_open-LICENSE.md) |
 | `fw/app/hb_module.h` | [fm1-dock](https://github.com/joakimeriksson/fm1-dock)'s module interface | GPL-3.0-only |

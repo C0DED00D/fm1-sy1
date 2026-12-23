@@ -17,6 +17,8 @@ closed hat (CH) chokes the open hat (OH). All eight tracks ringing at once take 
 fm1-live's measured-cycle mode (`FM1_STRICT=1`); VOICES on page 4 can lower how many sound at once (the quietest
 fades out for a new hit) if a real unit runs short.
 
+**New to SY1? Start with the [manual](MANUAL.md).**
+
 ## The kit
 
 | Track | BD | SD | LT | HT | CH | OH | MTL | ZAP |
@@ -49,7 +51,7 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **PLAY:** start / stop (under MIDI clock, the clock starts and stops it).
 - **REC:** while playing, a track key also writes its hit onto the nearest step.
 - **FX:** the step keys set accents.
-- **SEL:** the next track (GLO + SEL: the one before). **SEQ:** mute the selected track.
+- **SCL:** the next track (GLO + SCL: the one before). **SEQ:** mute the selected track.
 - **OCT- / OCT+:** the pattern before or after (while playing, at the next bar). GLO + OCT: copy this pattern
   there first.
 - **GLO + ARP:** clear the selected track's steps in this pattern.
@@ -86,7 +88,15 @@ python3 tools/fw_package.py            # fw/build/SY1.fwsc
 `tools/fw_package.py` is fm1_open's `sdk/Package.cs` in Python: it makes the same package byte for byte (checked
 on COWBELL v6), so no PowerShell or .NET is needed. Package identity: `FM-1_8005171` (fw/app/version.h).
 
+On Windows, run those in WSL from this folder (`wsl -- bash tools/fw_build.sh`).
+
 Install `SY1.fwsc` like any fm1_open firmware (fm1-dock's `fm1_install.py --force`, or M-VAVE's workbench).
+
+## Play it in the emulator
+
+`bash tools/setup_emu.sh` (once, in WSL) builds [fm1-emu](https://github.com/joakimeriksson/fm1-emu) at the version
+SY1 is tested with, in `~/work/fm1-emu-sy1`, and puts its Windows player in `emu/`. Then `play.cmd` plays
+`fw/build/SY1.fwsc` in a window; `play.cmd fresh` forgets what SAVE kept.
 
 ## Tests
 
@@ -96,7 +106,8 @@ recording), MIDI clock, the panel and saving, and that every preset sounds and e
 `out/tests/*.wav` and pattern 1 to `out/tests/sy1_pattern1.wav`. `tools/emu_suite.py` runs a build made with `FW_CFLAGS=-DSY_TRACE`
 in fm1-live with the FM-1's measured cycle costs, plays scripted panel presses and MIDI into it, and checks what
 was struck and when (from a trace in RAM), the saved kit across a restart, MIDI clock, a 10-minute run for drift and
-stuck notes, and the worst-case CPU load. Building with `FW_CFLAGS=-DSY_STRESS` gives a
+stuck notes, and the worst-case CPU load. `bash tools/emu_suite_all.sh` makes that build (in `out/trace/`) and runs
+all the scenarios side by side. Building with `FW_CFLAGS=-DSY_STRESS` gives a
 load test: every track on every step at the longest DECAY, playing from power-on, with render()'s share of the
 CPU on the top line. `tools/emu_test.sh` runs the
 built package in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) and records its audio and screen.

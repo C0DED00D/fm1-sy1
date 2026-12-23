@@ -12,7 +12,7 @@ import numpy as np
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.environ.get('SY1_SUITE_OUT', os.path.join(PROJ, 'out', 'suite'))
-LIVE = os.environ.get('FM1_LIVE', os.path.expanduser('~/work/fm1-emu/target/release/fm1-live'))
+LIVE = os.environ.get('FM1_LIVE', os.path.expanduser('~/work/fm1-emu-sy1/target/release/fm1-live'))
 FW = os.environ.get('SY1_TRACE_FWSC', os.path.join(PROJ, 'fw', 'build', 'SY1.fwsc'))
 SYMS_FILE = os.environ.get('SY1_TRACE_SYMS', os.path.join(PROJ, 'fw', 'build', 'sdk.syms'))
 os.makedirs(HERE, exist_ok=True)

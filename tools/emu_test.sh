@@ -9,7 +9,7 @@
 set -e
 PROJ=$(cd "$(dirname "$0")/.." && pwd)
 PKG=${1:-$PROJ/fw/build/SY1.fwsc}
-EMU=${FM1_EMU:-$HOME/work/fm1-emu/target/release/fm1-emu}
+EMU=${FM1_EMU:-$HOME/work/fm1-emu-sy1/target/release/fm1-emu}
 mkdir -p "$PROJ/out/emu/work"
 cd "$PROJ/out/emu"
 "$EMU" --fwsc "$PKG" --ms ${MS:-7500} --quiet --wav sy1.wav --snap 1900,3000,5400,6800 --keys \
