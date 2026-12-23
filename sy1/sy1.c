@@ -11,9 +11,9 @@
  * 1..16, and MIDI clock in (F8 / FA / FB / FC). It runs inside render(), so every step starts on its own
  * 16-frame chunk (0.36 ms), whatever the main loop is doing.
  *
- * Threads: render() runs in the audio interrupt; ui(), draw() and midi() in the main loop; cb_midi_fast() and
- * cb_clock_fast() in the host's MIDI task. Hits reach render() through one-way rings: the main loop's (at once),
- * the MIDI task's notes (each at its own frame, one audio block after it came in, as COWBELL V06 does) and its
+ * Threads: render() runs in the audio interrupt; ui(), draw() and midi() in the main loop; sy_midi_fast() and
+ * sy_clock_fast() in the host's MIDI task. Hits reach render() through one-way rings: the main loop's (at once),
+ * the MIDI task's notes (each at its own frame, one audio block after it came in) and its
  * clock bytes (the same way). The patches and patterns are edited in place by the main loop, byte by byte, and
  * render() reads them as they are. */
 #include "hb_module.h"
@@ -21,9 +21,9 @@
 void *memset(void *d, int c, __SIZE_TYPE__ n);
 void *memcpy(void *d, const void *s, __SIZE_TYPE__ n);
 
-#ifndef CB_AUDIO
-#define CB_AUDIO
-#define CB_AUDIO_DATA
+#ifndef SY_AUDIO
+#define SY_AUDIO
+#define SY_AUDIO_DATA
 #endif
 
 static const hb_host_t *H;
@@ -133,7 +133,7 @@ static uint32_t tr_frame, tr_src;
 #endif
 
 /* track t struck: its own voice, from where it is; VOICES: the quietest other voice fades if too many sound */
-static CB_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
+static SY_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
 {
     uint32_t k, n = 0, q = NT;
     int32_t qa = 0x7FFFFFFF;
@@ -153,7 +153,7 @@ static CB_AUDIO void strike(uint32_t t, int32_t semis, uint32_t vel)
 }
 
 /* one step of the current pattern */
-static CB_AUDIO void play_step(uint32_t s)
+static SY_AUDIO void play_step(uint32_t s)
 {
     const pat_t *p = &S.pat[S.cur < NPAT ? S.cur : 0];
     uint32_t t, bit = 1u << s;
@@ -169,7 +169,7 @@ static CB_AUDIO void play_step(uint32_t s)
 }
 
 /* the next step: a new bar takes a waiting pattern */
-static CB_AUDIO uint32_t next_step(void)
+static SY_AUDIO uint32_t next_step(void)
 {
     uint32_t n = step_now >= NS ? 0u : step_now + 1u, len = S.len ? S.len : NS;
     if (n >= len) n = 0;
@@ -177,12 +177,12 @@ static CB_AUDIO uint32_t next_step(void)
     return n;
 }
 
-static CB_AUDIO uint32_t swing_pc(void) { return S.swing < 50u ? 50u : S.swing > 75u ? 75u : S.swing; }
+static SY_AUDIO uint32_t swing_pc(void) { return S.swing < 50u ? 50u : S.swing > 75u ? 75u : S.swing; }
 
 /* this step's length under the internal clock, frames Q8: a pair of steps is an eighth note, SWING % of it the
  * first. The eighth's fraction of 1/256 frame is carried over, so the steps keep to the tempo exactly over any
  * length of time. (32-bit sums only: no division helper from flash in the audio interrupt.) */
-static CB_AUDIO int32_t step_len(uint32_t s)
+static SY_AUDIO int32_t step_len(uint32_t s)
 {
     uint32_t bpm = S.tempo < 40u ? 40u : S.tempo, sw = swing_pc();
     if (!(s & 1u) || !sq_pair) {                /* a new pair */
@@ -195,10 +195,10 @@ static CB_AUDIO int32_t step_len(uint32_t s)
     return (int32_t)(sq_pair - sq_first);
 }
 
-static CB_AUDIO void seq_stop(void) { playing = 0; step_now = 0xFF; ck_wait = -1; }
+static SY_AUDIO void seq_stop(void) { playing = 0; step_now = 0xFF; ck_wait = -1; }
 
 /* the sequencer over one chunk, starting at frame f0 of the host's count */
-static CB_AUDIO void seq_chunk(uint32_t f0)
+static SY_AUDIO void seq_chunk(uint32_t f0)
 {
     uint32_t c = play_cmd;
     if (c) {
@@ -260,15 +260,15 @@ static volatile uint32_t ld_mean, ld_max;       /* render()'s share of each bloc
 static uint32_t ld_sum, ld_n, ld_hi, ld_keys, ld_lastkey;
 #endif
 
-static CB_AUDIO void render(int32_t *out, uint32_t n)
+static SY_AUDIO void render(int32_t *out, uint32_t n)
 {
     int32_t mono[CH];
     uint32_t c, i;
 #ifdef SY_STRESS
     uint32_t lt0 = H->ticks();
 #endif
-#ifdef CB_MIDI_FAST
-    uint32_t f0 = cb_frame;
+#ifdef SY_MIDI_FAST
+    uint32_t f0 = sy_frame;
 #else
     static uint32_t fr;
     uint32_t f0 = fr;
@@ -378,9 +378,9 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)
 static void note(uint32_t ch, uint32_t key, uint32_t vel) { midi((vel ? 0x90u : 0x80u) | (ch & 15u), key, vel); }
 static void cc(uint32_t ch, uint32_t num, uint32_t val) { midi(0xB0u | (ch & 15u), num, val); }
 
-#ifdef CB_MIDI_FAST
+#ifdef SY_MIDI_FAST
 /* the host's MIDI task (hb_module.h): a note on for a track, played at frame `due`; 1: taken */
-int cb_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due)
+int sy_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due)
 {
     uint32_t w = fq_w;
     int32_t semis;
@@ -396,7 +396,7 @@ int cb_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due)
     return 1;
 }
 /* MIDI clock, start, continue, stop: the sequencer follows them, each at its own frame */
-int cb_clock_fast(uint32_t st, uint32_t ticks, uint32_t due)
+int sy_clock_fast(uint32_t st, uint32_t ticks, uint32_t due)
 {
     uint32_t w = cq_w;
     (void)ticks;

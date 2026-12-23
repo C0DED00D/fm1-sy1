@@ -85,7 +85,7 @@ static const sy_patch_t SY_PRESET[] = {
  * hit), each VCO's offset from TUNE (cents), OSC2's rising share (Q16: 32768 a triangle, less towards a saw),
  * the filter's extra cutoff (Q16 octaves). Ratios and amounts are first guesses, to tune by ear */
 typedef struct { uint8_t l1, l2, ln, fm; int32_t egp; int16_t c1, c2; uint16_t rise2; int32_t cut; } sy_mode_t;
-static const sy_mode_t SY_MODE[6] CB_AUDIO_DATA = {
+static const sy_mode_t SY_MODE[6] SY_AUDIO_DATA = {
     {128,   0,   0,   0,          0,    0,    0, 32768,           0},   /* A: OSC1 */
     {  0, 128,   0,  90,          0, -700,    0, 32768,           0},   /* B: OSC1 FMs OSC2, OSC2 heard */
     { 90,  70,   0,   0,          0,    0,  760, 32768,           0},   /* C: both, OSC2 higher (inharmonic) */
@@ -94,7 +94,7 @@ static const sy_mode_t SY_MODE[6] CB_AUDIO_DATA = {
     {  0,   0, 128,   0,          0,    0,    0, 32768, SY_OCT / 2},    /* F: noise */
 };
 
-static const uint32_t SY_EXP2[65] CB_AUDIO_DATA = {   /* 2^(i/64) x 65536 */
+static const uint32_t SY_EXP2[65] SY_AUDIO_DATA = {   /* 2^(i/64) x 65536 */
     65536,66250,66971,67700,68438,69183,69936,70698,71468,72246,73032,73828,74632,75444,76266,77096,77936,78785,
     79642,80510,81386,82273,83169,84074,84990,85915,86851,87796,88752,89719,90696,91684,92682,93691,94711,95743,
     96785,97839,98905,99982,101070,102171,103283,104408,105545,106694,107856,109031,110218,111418,112631,113858,
@@ -142,7 +142,7 @@ static inline __attribute__((always_inline)) uint32_t sy_rand(uint32_t *s)
     return *s = x;
 }
 /* 2^(cv / 65536) x 65536, cv from -16 to just under +15 octaves */
-static CB_AUDIO uint32_t sy_pow2(int32_t cv)
+static SY_AUDIO uint32_t sy_pow2(int32_t cv)
 {
     int32_t oct;
     uint32_t f, i, m;
@@ -155,14 +155,14 @@ static CB_AUDIO uint32_t sy_pow2(int32_t cv)
     return oct >= 0 ? m << oct : m >> -oct;
 }
 /* the 88.2 kHz phase step for a pitch (Q16 octaves above MIDI note 0) */
-static CB_AUDIO uint32_t sy_inc(int32_t cv)
+static SY_AUDIO uint32_t sy_inc(int32_t cv)
 {
     if (cv < 0) cv = 0;
     if (cv > SY_CV_MAX) cv = SY_CV_MAX;
     return sy_pow2(SY_INC0 + cv);
 }
 /* a one-pole low-pass's coefficient (Q15) for a cutoff (Q16 octaves): w / (1 + w), w = 2 pi fc / 88.2 kHz */
-static CB_AUDIO int32_t sy_pole(int32_t cv)
+static SY_AUDIO int32_t sy_pole(int32_t cv)
 {
     uint32_t w;
     if (cv < SY_FC_MIN / 2) cv = SY_FC_MIN / 2;
@@ -170,7 +170,7 @@ static CB_AUDIO int32_t sy_pole(int32_t cv)
     w = (uint32_t)(((uint64_t)sy_inc(cv) * SY_TWO_PI) >> 32);   /* Q16 */
     return (int32_t)((w << 15) / (65536u + w));
 }
-static CB_AUDIO int32_t sy_env(uint32_t e)      /* attenuation (Q16 octaves) -> gain, Q15 */
+static SY_AUDIO int32_t sy_env(uint32_t e)      /* attenuation (Q16 octaves) -> gain, Q15 */
 {
     uint32_t g = e >= (uint32_t)(16 * SY_OCT) ? 0 : sy_pow2(-(int32_t)e) >> 1;
     return (int32_t)(g > 32767u ? 32767u : g);
@@ -214,7 +214,7 @@ static void sy_init(uint32_t seed)
 }
 
 /* a hit on voice (channel) k, its patch q, `semis` from its TUNE, velocity 1..127 */
-static CB_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint32_t vel, uint32_t age)
+static SY_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint32_t vel, uint32_t age)
 {
     sy_voice_t *v = &SYV[k < SY_NV ? k : 0];
     if (!v->on) {                               /* else: on from where it is, no click */
@@ -233,7 +233,7 @@ static CB_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint
 }
 
 /* voice k cut short, without a click (a choke, or its voice taken for another hit) */
-static CB_AUDIO void sy_fade(uint32_t k) { if (k < SY_NV && SYV[k].on) SYV[k].fade = 1; }
+static SY_AUDIO void sy_fade(uint32_t k) { if (k < SY_NV && SYV[k].on) SYV[k].fade = 1; }
 
 static void sy_cut_all(void)
 {
@@ -248,7 +248,7 @@ static int sy_on(void)
 }
 
 /* n frames (a chunk, 16) of every voice, added into out (mono) */
-static CB_AUDIO void sy_chunk(int32_t *out, uint32_t n)
+static SY_AUDIO void sy_chunk(int32_t *out, uint32_t n)
 {
     uint32_t k, i, j;
     for (k = 0; k < SY_NV; k++) {

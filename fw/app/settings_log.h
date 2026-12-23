@@ -10,7 +10,7 @@
 
 #define SET_AT    0x4000u                       /* the free sector between the pattern store and the sample bank */
 #define SET_SIZE  0x1000u
-#define SET_MAGIC 0x45534243u                   /* "CBSE" */
+#define SET_MAGIC 0x45534243u                   /* never change: saved settings are found by it */
 #define SET_MAX   8u
 typedef struct { uint32_t magic; uint8_t d[SET_MAX]; uint32_t crc; } set_rec_t;
 

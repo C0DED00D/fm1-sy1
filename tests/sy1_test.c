@@ -1,4 +1,4 @@
-/* SY1, tested natively: sy1.c is included whole, driven through ui() / midi() / cb_midi_fast() / cb_clock_fast() /
+/* SY1, tested natively: sy1.c is included whole, driven through ui() / midi() / sy_midi_fast() / sy_clock_fast() /
  * render() with a fake host, one 16-frame chunk a render() call. Each preset's sound goes to
  * out/tests/sy1_NN_NAME.wav, and pattern 1 playing to out/tests/sy1_pattern1.wav. */
 #include <stdio.h>
@@ -6,10 +6,10 @@
 #include <string.h>
 #include <stdint.h>
 
-#define CB_MIDI_FAST 1
-static volatile uint32_t cb_frame;
-int cb_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due);
-int cb_clock_fast(uint32_t st, uint32_t ticks, uint32_t due);
+#define SY_MIDI_FAST 1
+static volatile uint32_t sy_frame;
+int sy_midi_fast(uint32_t st, uint32_t d1, uint32_t d2, uint32_t due);
+int sy_clock_fast(uint32_t st, uint32_t ticks, uint32_t due);
 #include "../sy1/sy1.c"
 
 static int checks, fails;
@@ -54,7 +54,7 @@ static int32_t chunk(void)                      /* one chunk, as the host; the l
 {
     int32_t pk = 0; uint32_t i;
     memset(outb, 0, sizeof outb);
-    cb_frame = (uint32_t)T;
+    sy_frame = (uint32_t)T;
     render(outb, CH);
     for (i = 0; i < CH; i++) { int32_t a = abs(outb[2u * i]); if (a > pk) pk = a; }
     T += CH;
@@ -131,20 +131,20 @@ int main(void)
     adv(4000);
     arr = T + 1003u; due = arr + 64u;
     while (T + CH <= arr) chunk();
-    CHECK(cb_midi_fast(0x90u, 60, 100, (uint32_t)due) == 1, "a note on MIDI channel 1: taken");
+    CHECK(sy_midi_fast(0x90u, 60, 100, (uint32_t)due) == 1, "a note on MIDI channel 1: taken");
     while (T < due + 64u) { if (chunk() && !first) first = T - CH; }
     CHECK(first == dn16(due), "it starts in its due frame's chunk (%llu, want %llu)", (unsigned long long)first, (unsigned long long)dn16(due));
     CHECK(SYV[0].on && !SYV[1].on, "on track 1's voice (BD)");
-    CHECK(cb_midi_fast(0x91u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "MIDI channel 2: track 2's voice (SD)");
+    CHECK(sy_midi_fast(0x91u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "MIDI channel 2: track 2's voice (SD)");
     quiet();
-    CHECK(cb_midi_fast(0x99u, 42, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_CH].on && nvoices() == 1), "channel 10, note 42: the closed hat");
-    CHECK(cb_midi_fast(0x99u, 38, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "channel 10, note 38: the snare");
-    CHECK(cb_midi_fast(0x99u, 47, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_MT].on), "channel 10, note 47: the mid tom");
+    CHECK(sy_midi_fast(0x99u, 42, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_CH].on && nvoices() == 1), "channel 10, note 42: the closed hat");
+    CHECK(sy_midi_fast(0x99u, 38, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "channel 10, note 38: the snare");
+    CHECK(sy_midi_fast(0x99u, 47, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_MT].on), "channel 10, note 47: the mid tom");
     quiet();
-    CHECK(cb_midi_fast(0x98u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[8].on && nvoices() == 1), "MIDI channel 9: track 9's voice (ZAP)");
-    CHECK(cb_midi_fast(0x99u, 60, 100, (uint32_t)T) == 0, "channel 10, note 60: not a drum, not taken");
-    CHECK(cb_midi_fast(0x9Au, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x9Fu, 60, 100, (uint32_t)T) == 0, "MIDI channels 11 and 16: not taken");
-    CHECK(cb_midi_fast(0x80u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x90u, 60, 0, (uint32_t)T) == 0, "note offs: not taken");
+    CHECK(sy_midi_fast(0x98u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[8].on && nvoices() == 1), "MIDI channel 9: track 9's voice (ZAP)");
+    CHECK(sy_midi_fast(0x99u, 60, 100, (uint32_t)T) == 0, "channel 10, note 60: not a drum, not taken");
+    CHECK(sy_midi_fast(0x9Au, 60, 100, (uint32_t)T) == 0 && sy_midi_fast(0x9Fu, 60, 100, (uint32_t)T) == 0, "MIDI channels 11 and 16: not taken");
+    CHECK(sy_midi_fast(0x80u, 60, 100, (uint32_t)T) == 0 && sy_midi_fast(0x90u, 60, 0, (uint32_t)T) == 0, "note offs: not taken");
 
     printf("tuning\n");                         /* A2 with no sweep: 110 Hz at C4, an octave up at C5; FINE moves it */
     load_preset(0, 0);
@@ -290,24 +290,24 @@ int main(void)
     {
         uint32_t c, iv = 919u;                  /* 120 BPM: 24 clocks a beat */
         uint64_t t0;
-        CHECK(cb_clock_fast(0xFAu, 0, (uint32_t)T) == 1, "FA: taken");
+        CHECK(sy_clock_fast(0xFAu, 0, (uint32_t)T) == 1, "FA: taken");
         adv(64);
         CHECK(ext_clock && !playing, "FA: waits for the first clock");
         t0 = T;
         for (c = 0; c < 13u; c++) {
             uint64_t d = t0 + 200u + (uint64_t)c * iv;
-            cb_clock_fast(0xF8u, 0, (uint32_t)d);
+            sy_clock_fast(0xF8u, 0, (uint32_t)d);
             if (c == 0u) { while (T < d + CH) chunk(); CHECK(playing && step_now == 0, "the first clock: step 1"); }
             if (c == 6u) { while (T < d + CH) chunk(); CHECK(step_now == 1, "the 7th clock: step 2"); }
             if (c == 12u) { while (T < d + CH) chunk(); CHECK(step_now == 2, "the 13th clock: step 3"); }
         }
         btn(HB_BTN_PLAY);
         CHECK(play_cmd == 0, "PLAY under MIDI clock: left to the clock");
-        cb_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
+        sy_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
         CHECK(!playing, "FC: stopped");
-        cb_clock_fast(0xFBu, 0, (uint32_t)T); cb_clock_fast(0xF8u, 0, (uint32_t)T + 100u); adv(200);
+        sy_clock_fast(0xFBu, 0, (uint32_t)T); sy_clock_fast(0xF8u, 0, (uint32_t)T + 100u); adv(200);
         CHECK(playing && step_now == 3, "FB, then a clock: on from step 4, after where FC stopped (%u)", step_now);
-        cb_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
+        sy_clock_fast(0xFCu, 0, (uint32_t)T); adv(64);
         adv(SR);
         CHECK(!ext_clock, "no clock for a second: back to the internal clock");
     }

@@ -7,7 +7,7 @@
 /* WL82 ALNK0: 24-bit stereo, two DMA halves, FM1_DMA_FRAMES frames per interrupt.
  * PC0 MCLK, PC2 LRCLK, PC1 SCLK, PC3 clock/RX, PC6 DAC.
  * RX supplies the interrupt clock; FM1 has no connected analogue input.
- * 64 frames (from COWBELL), half the SDK's block (FM1_BLOCK_FRAMES, 128), for half the latency: a block waits to be
+ * 64 frames, half the SDK's block (FM1_BLOCK_FRAMES, 128), for half the latency: a block waits to be
  * played one block, and a MIDI note is placed one block late (sy1_host.c). USB and Bluetooth audio still
  * go by 128-frame blocks, every second interrupt (audio_output.c). */
 #define FM1_DMA_FRAMES 64U

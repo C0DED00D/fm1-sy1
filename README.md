@@ -2,8 +2,7 @@
 
 A nine-track analog-style drum machine for the M-VAVE FM-1: SY-1 sounds (after the Pearl Syncussion SY-1,
 1979) on a TR-8S style 16-step sequencer. Its own firmware, on M-VAVE's
-[fm1_open](https://github.com/m-vave/fm1_open) SDK, with the host from
-[COWBELL](https://github.com/C0DED00D/fm1-cowbell).
+[fm1_open](https://github.com/m-vave/fm1_open) SDK.
 
 Each track is one SY-1 channel with its own settings and its own voice: two triangle VCOs, noise, MODE A to F, a
 two-pole filter (WIDTH), a decay envelope, a pitch SWEEP up or down, an LFO and S&H, with each voice's own small
@@ -66,7 +65,7 @@ empty MT, new in V06, which moved HT to ZAP up a key and a MIDI channel.
 
 - **Notes:** MIDI channel 10 by the General MIDI drum map (the table above); channels 1 to 9 play tracks 1 to 9
   chromatically, C4 at TUNE, with velocity. Note ons go straight from the MIDI task to the sound, each one audio
-  block (1.45 ms) after it arrives (COWBELL V06's timing).
+  block (1.45 ms) after it arrives.
 - **Clock:** F8 clock, FA start, FB continue (from the step after where FC stopped), FC stop: the sequencer
   follows them (6 clocks a step), SWING included. With no clock for half a second it goes back to its own TEMPO.
   Song Position Pointer is not used.
@@ -87,7 +86,7 @@ python3 tools/fw_package.py            # fw/build/SY1.fwsc
 ```
 
 `tools/fw_package.py` is fm1_open's `sdk/Package.cs` in Python: it makes the same package byte for byte (checked
-on COWBELL v6), so no PowerShell or .NET is needed. Package identity: `FM-1_8005171` (fw/app/version.h).
+against the original), so no PowerShell or .NET is needed. Package identity: `FM-1_8005171` (fw/app/version.h).
 
 On Windows, run those in WSL from this folder (`wsl -- bash tools/fw_build.sh`).
 
@@ -116,4 +115,4 @@ built package in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) and record
 
 ## License
 
-GPL-3.0-only, as COWBELL: see [LICENSING.md](LICENSING.md).
+GPL-3.0-only: see [LICENSING.md](LICENSING.md).
