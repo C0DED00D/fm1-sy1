@@ -1,6 +1,6 @@
 # SY1 manual
 
-SY1 turns the FM-1 into a drum machine: eight analog-style drums, a 16-step sequencer and 16 patterns. This guide
+SY1 turns the FM-1 into a drum machine: nine analog-style drums, a 16-step sequencer and 16 patterns. This guide
 is for playing it on the FM-1. To build it or install it, see the [README](README.md).
 
 ![SY1 on the FM-1's panel, playing pattern 1](docs/panel.png)
@@ -14,10 +14,10 @@ is for playing it on the FM-1. To build it or install it, see the [README](READM
 4. Turn **PRESETS** to give the drum a different sound.
 5. Press **SAVE** to keep it all. The screen says SAVED.
 
-![The keys: the first 16 are the steps, the next 8 are the drums BD, SD, LT, HT, CH, OH, MTL and ZAP](docs/keys.svg)
+![The keys: the first 16 are the steps, the next 9 are the drums BD, SD, LT, MT, HT, CH, OH, MTL and ZAP](docs/keys.svg)
 
-Count every key from the left, black and white. The first 16 (F3 to G#4) are the steps and the next 8 (A4 to E5) are
-the drums. The last three do nothing.
+Count every key from the left, black and white. The first 16 (F3 to G#4) are the steps and the next 9 (A4 to F5) are
+the drums. The last two do nothing.
 
 ## The screen
 
@@ -36,14 +36,15 @@ the drums. The last three do nothing.
 | A4 | BD | Bass drum | KICK |
 | A#4 | SD | Snare drum | SNARE |
 | B4 | LT | Low tom | TOM |
-| C5 | HT | High tom | HI TOM |
-| C#5 | CH | Closed hat | HAT |
-| D5 | OH | Open hat | OPEN HAT |
-| D#5 | MTL | Metal | METAL |
-| E5 | ZAP | Zap | ZAP |
+| C5 | MT | Mid tom | MID TOM |
+| C#5 | HT | High tom | HI TOM |
+| D5 | CH | Closed hat | HAT |
+| D#5 | OH | Open hat | OPEN HAT |
+| E5 | MTL | Metal | METAL |
+| F5 | ZAP | Zap | ZAP |
 
-Any drum can have any of the 13 sounds: TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM, UFO, HI TOM and
-OPEN HAT. The closed hat cuts off the open hat, as on a real drum kit.
+Any drum can have any of the 14 sounds: TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM, UFO, HI TOM,
+OPEN HAT and MID TOM. The closed hat cuts off the open hat, as on a real drum kit.
 
 Turning PRESETS replaces the drum's knob settings with the new sound's.
 
@@ -56,8 +57,8 @@ Turning PRESETS replaces the drum's knob settings with the new sound's.
 | **EDIT** | The next knob page: SOUND, SWEEP, CMOS, SEQ |
 | **FX** | Accent mode on or off: the step keys set accents |
 | **SEQ** | Mute or unmute the selected drum |
-| **SCL** | Select the next drum without playing it |
-| **GLO + SCL** | Select the drum before |
+| **SEL** | Select the next drum without playing it |
+| **GLO + SEL** | Select the drum before |
 | **OCT- / OCT+** | The pattern before / after |
 | **GLO + OCT- / OCT+** | Copy this pattern to the one before / after, and go there |
 | **GLO + ARP** | Clear the selected drum's steps in this pattern |
@@ -154,7 +155,7 @@ OSC2 and X-MOD only do something in MODEs B, C, D and E. CMOS does nothing in MO
 | KNOB1 | TEMPO | 40 to 240 BPM |
 | KNOB2 | SWING | 50 % is straight, 75 % the most swing |
 | KNOB3 | LENGTH | 1 to 16 steps |
-| KNOB4 | VOICES | How many drums can sound at once: leave it at 8 unless the sound breaks up |
+| KNOB4 | VOICES | How many drums can sound at once: leave it at 9 unless the sound breaks up |
 
 KEYS on this page shows what the step keys do: STEPS, or ACCENT when FX is on. TEMPO, SWING and LENGTH are shared by
 all the patterns.
@@ -163,11 +164,16 @@ all the patterns.
 
 - **MIDI channel 10** plays the drums from the usual General MIDI drum notes: 36 is the bass drum, 38 the snare, 42 the
   closed hat, 46 the open hat.
-- **MIDI channels 1 to 8** play drums 1 to 8 as pitched sounds. C4 is the drum's own pitch.
+- **MIDI channels 1 to 9** play drums 1 to 9 as pitched sounds. C4 is the drum's own pitch.
 - **MIDI clock:** SY1 follows another device's clock, start and stop. PLAY then only shows MIDI CLOCK; half a second
   after the clock goes away, PLAY works again.
 
 Every note and controller number is in the [README](README.md#midi).
+
+## Coming from V05
+
+V06 added the mid tom. A kit saved by V05 loads with all its sounds and patterns, and MT empty. The drums from HT on have
+moved one key to the right and one MIDI channel up, and General MIDI notes 47 and 48 now play MT instead of HT.
 
 ## If something seems wrong
 

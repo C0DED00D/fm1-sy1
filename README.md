@@ -1,6 +1,6 @@
 # SY1
 
-An eight-track analog-style drum machine for the M-VAVE FM-1: SY-1 sounds (after the Pearl Syncussion SY-1,
+A nine-track analog-style drum machine for the M-VAVE FM-1: SY-1 sounds (after the Pearl Syncussion SY-1,
 1979) on a TR-8S style 16-step sequencer. Its own firmware, on M-VAVE's
 [fm1_open](https://github.com/m-vave/fm1_open) SDK, with the host from
 [COWBELL](https://github.com/C0DED00D/fm1-cowbell).
@@ -13,7 +13,7 @@ holds, then stops), OSC2 (the second oscillator's pitch against the first) and X
 pitch). How the sound is made: [sy1/voice.h](sy1/voice.h).
 
 A track struck again restarts its own voice, as a real SY-1 channel does, so no track cuts another's tail. The
-closed hat (CH) chokes the open hat (OH). All eight tracks ringing at once take about 60 % of the FM-1's CPU in
+closed hat (CH) chokes the open hat (OH). All nine tracks ringing at once take about 68 % of the FM-1's CPU in
 fm1-live's measured-cycle mode (`FM1_STRICT=1`); VOICES on page 4 can lower how many sound at once (the quietest
 fades out for a new hit) if a real unit runs short.
 
@@ -21,20 +21,20 @@ fades out for a new hit) if a real unit runs short.
 
 ## The kit
 
-| Track | BD | SD | LT | HT | CH | OH | MTL | ZAP |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sound at first | KICK | SNARE | TOM | HI TOM | HAT | OPEN HAT | METAL | ZAP |
-| Key (select, strike) | A4 | A#4 | B4 | C5 | C#5 | D5 | D#5 | E5 |
-| MIDI channel 10 (GM) | 35, 36 | 38, 40 | 41, 43, 45 | 47, 48, 50 | 42, 44 | 46 | 49, 51, 56 | 37, 39 |
+| Track | BD | SD | LT | MT | HT | CH | OH | MTL | ZAP |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Sound at first | KICK | SNARE | TOM | MID TOM | HI TOM | HAT | OPEN HAT | METAL | ZAP |
+| Key (select, strike) | A4 | A#4 | B4 | C5 | C#5 | D5 | D#5 | E5 | F5 |
+| MIDI channel 10 (GM) | 35, 36 | 38, 40 | 41, 43, 45 | 47, 48 | 50 | 42, 44 | 46 | 49, 51, 56 | 37, 39 |
 
 Sounds (PRESETS loads one into the selected track): TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM,
-UFO, HI TOM, OPEN HAT. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a real
+UFO, HI TOM, OPEN HAT, MID TOM. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a real
 Pearl SY-1 (the raw one-shots in MusicRadar's free retro drum machine pack, whose SY-1 settings are not
 published), by their spectrum over the first half second; the rest are set by ear.
 
 ## The panel
 
-The screen shows all eight tracks with their 16 steps (black: on, red: accented), the playhead under them, and
+The screen shows all nine tracks with their 16 steps (black: on, red: accented), the playhead under them, and
 below the selected track's sound and the four knobs of the page EDIT has chosen.
 
 | FM-1 | SOUND (page 1) | SWEEP (page 2) | CMOS (page 3) | SEQ (page 4) |
@@ -44,14 +44,14 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 | KNOB1 | TUNE (C1..C7) | SWEEP SPEED | CMOS | TEMPO 40..240 |
 | KNOB2 | DECAY | SWEEP RANGE | HOLD | SWING 50..75 % |
 | KNOB3 | WIDTH | LFO SPEED | OSC2, -24..+24 semitones | LENGTH 1..16 |
-| KNOB4 | LEVEL | LFO DEPTH | X-MOD | VOICES 1..8 |
+| KNOB4 | LEVEL | LFO DEPTH | X-MOD | VOICES 1..9 |
 
 - **Keys F3 to G#4:** the 16 steps of the selected track (lit: on; the playhead lights an empty step dimly).
-- **Keys A4 to E5:** the eight tracks: select one and strike it.
+- **Keys A4 to F5:** the nine tracks: select one and strike it.
 - **PLAY:** start / stop (under MIDI clock, the clock starts and stops it).
 - **REC:** while playing, a track key also writes its hit onto the nearest step.
 - **FX:** the step keys set accents.
-- **SCL:** the next track (GLO + SCL: the one before). **SEQ:** mute the selected track.
+- **SEL:** the next track (GLO + SEL: the one before). **SEQ:** mute the selected track.
 - **OCT- / OCT+:** the pattern before or after (while playing, at the next bar). GLO + OCT: copy this pattern
   there first.
 - **GLO + ARP:** clear the selected track's steps in this pattern.
@@ -59,17 +59,18 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **SAVE:** the kit, the settings and all 16 patterns, kept through power-offs.
 
 OSC2 and X-MOD are heard in the MODEs that use the second oscillator (B, C, D, E). Settings saved by V04 or
-earlier are not read by V05 (it starts from the kit above and pattern 1).
+earlier are not read (it starts from the kit above and pattern 1). A V05 save is: its eight tracks come back round an
+empty MT, new in V06, which moved HT to ZAP up a key and a MIDI channel.
 
 ## MIDI
 
-- **Notes:** MIDI channel 10 by the General MIDI drum map (the table above); channels 1 to 8 play tracks 1 to 8
+- **Notes:** MIDI channel 10 by the General MIDI drum map (the table above); channels 1 to 9 play tracks 1 to 9
   chromatically, C4 at TUNE, with velocity. Note ons go straight from the MIDI task to the sound, each one audio
   block (1.45 ms) after it arrives (COWBELL V06's timing).
 - **Clock:** F8 clock, FA start, FB continue (from the step after where FC stopped), FC stop: the sequencer
   follows them (6 clocks a step), SWING included. With no clock for half a second it goes back to its own TEMPO.
   Song Position Pointer is not used.
-- **Controllers,** on channels 1 to 8 for that track: 7 LEVEL, 14 CMOS, 15 HOLD, 16 OSC2 (0 is -24, 127 is +24
+- **Controllers,** on channels 1 to 9 for that track: 7 LEVEL, 14 CMOS, 15 HOLD, 16 OSC2 (0 is -24, 127 is +24
   semitones), 17 X-MOD, 20 MODE, 21 TUNE, 22 FINE, 23 DECAY, 24 WIDTH, 25 SWEEP SPEED, 26 SWEEP direction, 27 SWEEP
   RANGE, 28 LFO SPEED, 29 LFO wave, 30 LFO DEPTH, 31 S&H.
 
@@ -96,7 +97,8 @@ Install `SY1.fwsc` like any fm1_open firmware (fm1-dock's `fm1_install.py --forc
 
 `bash tools/setup_emu.sh` (once, in WSL) builds [fm1-emu](https://github.com/joakimeriksson/fm1-emu) at the version
 SY1 is tested with, in `~/work/fm1-emu-sy1`, and puts its Windows player in `emu/`. Then `play.cmd` plays
-`fw/build/SY1.fwsc` in a window; `play.cmd fresh` forgets what SAVE kept.
+`fw/build/SY1.fwsc` in a window; after a new build it puts that in and keeps the saved kit, as an update
+does on an FM-1 (`tools/emu_flash.py`). `play.cmd fresh` forgets what SAVE kept.
 
 ## Tests
 

@@ -137,10 +137,13 @@ int main(void)
     CHECK(SYV[0].on && !SYV[1].on, "on track 1's voice (BD)");
     CHECK(cb_midi_fast(0x91u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "MIDI channel 2: track 2's voice (SD)");
     quiet();
-    CHECK(cb_midi_fast(0x99u, 42, 100, (uint32_t)T) == 1 && (adv(32), SYV[4].on && nvoices() == 1), "channel 10, note 42: the closed hat");
+    CHECK(cb_midi_fast(0x99u, 42, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_CH].on && nvoices() == 1), "channel 10, note 42: the closed hat");
     CHECK(cb_midi_fast(0x99u, 38, 100, (uint32_t)T) == 1 && (adv(32), SYV[1].on), "channel 10, note 38: the snare");
+    CHECK(cb_midi_fast(0x99u, 47, 100, (uint32_t)T) == 1 && (adv(32), SYV[T_MT].on), "channel 10, note 47: the mid tom");
+    quiet();
+    CHECK(cb_midi_fast(0x98u, 60, 100, (uint32_t)T) == 1 && (adv(32), SYV[8].on && nvoices() == 1), "MIDI channel 9: track 9's voice (ZAP)");
     CHECK(cb_midi_fast(0x99u, 60, 100, (uint32_t)T) == 0, "channel 10, note 60: not a drum, not taken");
-    CHECK(cb_midi_fast(0x98u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x9Au, 60, 100, (uint32_t)T) == 0, "MIDI channels 9 and 11: not taken");
+    CHECK(cb_midi_fast(0x9Au, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x9Fu, 60, 100, (uint32_t)T) == 0, "MIDI channels 11 and 16: not taken");
     CHECK(cb_midi_fast(0x80u, 60, 100, (uint32_t)T) == 0 && cb_midi_fast(0x90u, 60, 0, (uint32_t)T) == 0, "note offs: not taken");
 
     printf("tuning\n");                         /* A2 with no sweep: 110 Hz at C4, an octave up at C5; FINE moves it */
@@ -207,21 +210,23 @@ int main(void)
     CHECK(sel == 1 && SYV[1].on && nvoices() == 1, "key A#4: selects SD and strikes it, on its own voice");
     key(KEY_TRACK + 1); adv(32);
     CHECK(nvoices() == 1, "struck again: the same voice, restarted (no second one)");
-    key(KEY_TRACK + 5); adv(32);
-    CHECK(SYV[5].on && !SYV[5].fade, "OH rings");
-    key(KEY_TRACK + 4); adv(32);
-    CHECK(SYV[4].on && (!SYV[5].on || SYV[5].fade), "CH chokes OH");
+    key(KEY_TRACK + T_OH); adv(32);
+    CHECK(SYV[T_OH].on && !SYV[T_OH].fade, "OH rings");
+    key(KEY_TRACK + T_CH); adv(32);
+    CHECK(SYV[T_CH].on && (!SYV[T_OH].on || SYV[T_OH].fade), "CH chokes OH");
     adv(SR / 50u);
-    CHECK(!SYV[5].on, "OH gone within 20 ms of the choke");
+    CHECK(!SYV[T_OH].on, "OH gone within 20 ms of the choke");
     quiet();
     for (k = 0; k < NT; k++) { S.p[k].decay = 127; S.p[k].hold = 0; }
     S.voices = 4;
-    for (k = 0; k < 6u; k++) { queue_hit(k == 4u ? 7u : k, 0, 100u); adv(64); }
+    for (k = 0; k < 6u; k++) { queue_hit(k == T_CH ? 8u : k, 0, 100u); adv(64); }
     CHECK(nvoices() <= 4, "VOICES 4: six tracks struck, %d sounding (the quietest faded)", nvoices());
     S.voices = NT;
     for (k = 0; k < NT; k++) queue_hit(k, 0, 100u);
     adv(32);
-    CHECK(nvoices() == (int)NT - 1 || nvoices() == (int)NT, "VOICES 8: all eight tracks sound (CH choked OH): %d", nvoices());
+    CHECK(nvoices() == (int)NT - 1 || nvoices() == (int)NT, "VOICES 9: all nine tracks sound (CH choked OH): %d", nvoices());
+
+    CHECK(!strcmp(TNAME[T_MT], "MT") && S.p[2].note < S.p[T_MT].note && S.p[T_MT].note < S.p[T_MT + 1u].note, "MT is tuned between LT and HT");
 
     printf("sequencer\n");
     bank_has = 0; hb_module.init(&HOST); quiet();
@@ -242,29 +247,32 @@ int main(void)
     a = until_hit(3, SR); b = until_hit(3, SR);
     CHECK(b >= 4u * 5512u - 32u && b <= 4u * 5512u + 32u, "LENGTH 4: step 1 again after 4 steps (%llu frames)", (unsigned long long)b);
     S.len = NS; S.pat[0].on[3] = 0;
-    S.pat[1].on[6] = 0x0001u;
+    S.pat[1].on[7] = 0x0001u;
     btn(HB_BTN_OCT_UP);
     CHECK(S.cur == 0 && next_pat == 1, "OCT+ while playing: pattern 2 waits for the bar");
-    a = until_hit(6, SR * 3u);
+    a = until_hit(7, SR * 3u);
     CHECK(S.cur == 1 && a < SR * 3u, "the next bar: pattern 2, and its step 1 plays");
     btn(HB_BTN_OCT_DOWN); until_hit(0, SR * 3u);
     CHECK(S.cur == 0, "OCT-: back to pattern 1");
-    sel = 7;
+    sel = 8;
     key(3);
-    CHECK(S.pat[0].on[7] == 0x0008u, "step key 4: ZAP on step 4");
+    CHECK(S.pat[0].on[8] == 0x0008u, "step key 4: ZAP on step 4");
     btn(HB_BTN_FX); key(3); btn(HB_BTN_FX);
-    CHECK(S.pat[0].acc[7] == 0x0008u, "FX then step key 4: accented");
+    CHECK(S.pat[0].acc[8] == 0x0008u, "FX then step key 4: accented");
     key(3);
-    CHECK(S.pat[0].on[7] == 0 && S.pat[0].acc[7] == 0, "step key 4 again: off, accent too");
+    CHECK(S.pat[0].on[8] == 0 && S.pat[0].acc[8] == 0, "step key 4 again: off, accent too");
     sel = 0; btn(HB_BTN_SEQ);
     CHECK(S.mute == 1u, "SEQ: BD muted");
     a = until_hit(0, SR * 3u);
     CHECK(a == SR * 3u, "a muted BD is not struck");
     btn(HB_BTN_SEQ);
+    sel = 8; btn(HB_BTN_SEQ);
+    CHECK(S.mute == 0x100u, "SEQ: the ninth track mutes too (%x)", S.mute);
+    btn(HB_BTN_SEQ); sel = 0;
     btn(HB_BTN_REC);
     while (step_now != 2u) chunk();
-    key(KEY_TRACK + 6);
-    CHECK(S.pat[0].on[6] & 0x000Cu, "REC: MTL struck on step 3 is recorded there (or on step 4)");
+    key(KEY_TRACK + 7);
+    CHECK(S.pat[0].on[7] & 0x000Cu, "REC: MTL struck on step 3 is recorded there (or on step 4)");
     btn(HB_BTN_REC);
     btn(HB_BTN_PLAY); adv(32);
     CHECK(!playing, "stopped");
@@ -310,7 +318,7 @@ int main(void)
     CHECK(page == 0, "EDIT: four pages, round");
     for (k = 0; k < 3u; k++) btn(HB_BTN_EDIT);
     enc(HB_ENC_KNOB1, 5); enc(HB_ENC_KNOB2, 8); enc(HB_ENC_KNOB3, -4); enc(HB_ENC_KNOB4, -2);
-    CHECK(S.tempo == 135 && S.swing == 58 && S.len == 12 && S.voices == 6, "page 4: TEMPO, SWING, LENGTH, VOICES (%u %u %u %u)", S.tempo, S.swing, S.len, S.voices);
+    CHECK(S.tempo == 135 && S.swing == 58 && S.len == 12 && S.voices == 7, "page 4: TEMPO, SWING, LENGTH, VOICES (%u %u %u %u)", S.tempo, S.swing, S.len, S.voices);
     enc(HB_ENC_ALGORITHM, 1);
     CHECK(S.cur == 1, "page 4, ALGORITHM: pattern 2");
     btn(HB_BTN_EDIT);
@@ -320,9 +328,9 @@ int main(void)
     enc(HB_ENC_PRESETS, 1);
     CHECK(S.preset[2] == 1 && S.p[2].note == SY_PRESET[1].note, "PRESETS: KICK into LT");
     hb_module.midi(0xB3u, CC_DECAY, 5);
-    CHECK(S.p[3].decay == 5, "CC 23 on MIDI channel 4: HT's DECAY");
+    CHECK(S.p[T_MT].decay == 5, "CC 23 on MIDI channel 4: MT's DECAY");
     hb_module.midi(0x99u, 46, 100); adv(32);
-    CHECK(SYV[5].on, "channel 10 note 46 through midi(): OH");
+    CHECK(SYV[T_OH].on, "channel 10 note 46 through midi(): OH");
     sel = 1; S.cur = 0; S.len = NS; hb_module.draw(0);
     CHECK(leds[HB_LED_KEY(4)] == 1 && leds[HB_LED_KEY(12)] == 1 && leds[HB_LED_KEY(0)] == 0, "the step keys light SD's steps 5 and 13 (%u %u %u, cur %u on %04x)", leds[HB_LED_KEY(4)], leds[HB_LED_KEY(12)], leds[HB_LED_KEY(0)], S.cur, S.pat[S.cur].on[1]);
     CHECK(leds[HB_LED_KEY(KEY_TRACK + 1)] == 1, "the SD key lit");
@@ -335,6 +343,33 @@ int main(void)
     hb_module.init(&HOST);
     CHECK(S.pat[5].on[7] == 0xBEEFu && S.tempo == 99 && S.preset[2] == 1, "a restart loads the kit and the patterns");
     hb_module.draw(1);
+
+    printf("a V05 save\n");                     /* eight tracks: each comes back under its own name, MT new and empty */
+    {
+        static const uint8_t to[NT1] = {0, 1, 2, 4, 5, 6, 7, 8};
+        store1_t o; uint32_t ok = 1;
+        memset(&o, 0, sizeof o);
+        o.magic = STORE_MAGIC; o.version = 1;
+        for (k = 0; k < NT1; k++) {
+            o.preset[k] = (uint8_t)k; o.p[k] = SY_PRESET[k]; o.p[k].decay = (uint8_t)(40u + k);
+            for (i = 0; i < NPAT; i++) { o.pat[i].on[k] = (uint16_t)(i * 256u + k + 1u); o.pat[i].acc[k] = (uint16_t)(k + 1u); }
+        }
+        o.tempo = 133; o.swing = 60; o.len = 12; o.voices = 8; o.mute = 0x84u; o.cur = 3;
+        CHECK(sizeof o == 752u && sizeof o != sizeof(store_t), "V05's record is 752 bytes (%u)", (unsigned)sizeof o);
+        memcpy(bank, &o, sizeof o); bank_n = sizeof o; bank_has = 1;
+        hb_module.init(&HOST);
+        for (k = 0; k < NT1; k++) {
+            if (S.preset[to[k]] != k || memcmp(&S.p[to[k]], &o.p[k], sizeof(sy_patch_t))) ok = 0;
+            for (i = 0; i < NPAT; i++) if (S.pat[i].on[to[k]] != o.pat[i].on[k] || S.pat[i].acc[to[k]] != o.pat[i].acc[k]) ok = 0;
+        }
+        CHECK(ok, "all eight sounds and all 16 patterns are back, each on its own track");
+        for (i = 0, ok = 1; i < NPAT; i++) if (S.pat[i].on[T_MT] || S.pat[i].acc[T_MT]) ok = 0;
+        CHECK(ok && S.preset[T_MT] == TPRESET[T_MT], "MT: MID TOM, no steps");
+        CHECK(S.tempo == 133 && S.swing == 60 && S.len == 12 && S.cur == 3 && S.voices == NT, "the settings too, VOICES at all of them");
+        CHECK(S.mute == 0x104u, "LT and ZAP still muted (%x)", S.mute);
+        btn(HB_BTN_SAVE); S.tempo = 50; hb_module.init(&HOST);
+        CHECK(bank_n == sizeof(store_t) && S.tempo == 133, "SAVE: kept as V06 from here on");
+    }
 
     printf("\n%d checks, %d failed\n", checks, fails);
     return fails != 0;

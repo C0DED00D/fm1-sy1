@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* SY1: an eight-track analog-style drum machine for the M-VAVE FM-1, its sounds after the Pearl Syncussion SY-1,
+/* SY1: a nine-track analog-style drum machine for the M-VAVE FM-1, its sounds after the Pearl Syncussion SY-1,
  * its sequencer after the TR-8S. See README.md for the panel, voice.h for the sound.
  *
  * Eight tracks (BD SD LT HT CH OH MTL ZAP), each with its own SY-1 patch and its own voice: a track struck
@@ -28,38 +28,50 @@ void *memcpy(void *d, const void *s, __SIZE_TYPE__ n);
 
 static const hb_host_t *H;
 #ifndef SY_NV
-#define SY_NV 8u                                /* a voice a track */
+#define SY_NV 9u                                /* a voice a track */
 #endif
 #include "voice.h"
 
-#define NT   8u                                 /* tracks */
+#define NT   9u                                 /* tracks */
 #define NS   16u                                /* steps */
 #define NPAT 16u                                /* patterns */
 #define CH   16u                                /* frames a control chunk */
 #define SR   44100u
-#define KEY_TRACK 16u                           /* keys 16..23 (A4..E5): the tracks; 0..15 (F3..G#4): the steps */
-#define T_CH 4u                                 /* the closed hat, which chokes */
-#define T_OH 5u                                 /* the open hat */
+#define KEY_TRACK 16u                           /* keys 16..24 (A4..F5): the tracks; 0..15 (F3..G#4): the steps */
+#define T_CH 5u                                 /* the closed hat, which chokes */
+#define T_OH 6u                                 /* the open hat */
 #define VEL_STEP 96u                            /* a step's velocity, and an accented one's */
 #define VEL_ACC  127u
 
-static const char TNAME[NT][4] = {"BD", "SD", "LT", "HT", "CH", "OH", "MTL", "ZAP"};
-static const uint8_t TPRESET[NT] = {1, 8, 0, 11, 7, 12, 4, 2};   /* KICK SNARE TOM HI-TOM HAT OPEN-HAT METAL ZAP */
-static const uint8_t GM[NT][3] = {{35, 36, 0}, {38, 40, 0}, {41, 43, 45}, {47, 48, 50}, {42, 44, 0}, {46, 0, 0},
+static const char TNAME[NT][4] = {"BD", "SD", "LT", "MT", "HT", "CH", "OH", "MTL", "ZAP"};
+static const uint8_t TPRESET[NT] = {1, 8, 0, 13, 11, 7, 12, 4, 2};   /* KICK SNARE TOM MID-TOM HI-TOM HAT OPEN-HAT METAL ZAP */
+static const uint8_t GM[NT][3] = {{35, 36, 0}, {38, 40, 0}, {41, 43, 45}, {47, 48, 0}, {50, 0, 0}, {42, 44, 0}, {46, 0, 0},
                                   {49, 51, 56}, {37, 39, 0}};   /* General MIDI drum notes on MIDI channel 10 */
 
 /* ---- the kit, the patterns, and what is saved */
 #define STORE_MAGIC 0x314B5953u                 /* "SYK1" */
-#define STORE_VERSION 1u
+#define STORE_VERSION 2u
 typedef struct { uint16_t on[NT], acc[NT]; } pat_t;
 typedef struct {
     uint32_t magic, version;
     sy_patch_t p[NT];
     uint8_t preset[NT];
-    uint8_t tempo, swing, len, voices, mute, cur, pad[2];
+    uint8_t tempo, swing, len, voices, cur, pad;
+    uint16_t mute;                              /* a bit a track */
     pat_t pat[NPAT];
 } store_t;
 static store_t S;
+
+/* what V05 saved: eight tracks, no MT (read once, by store_from_v1()) */
+#define NT1 8u
+typedef struct {
+    uint32_t magic, version;
+    sy_patch_t p[NT1];
+    uint8_t preset[NT1];
+    uint8_t tempo, swing, len, voices, mute, cur, pad[2];
+    struct { uint16_t on[NT1], acc[NT1]; } pat[NPAT];
+} store1_t;
+#define T_MT 3u                                 /* the mid tom, new in V06: V05's tracks from here on moved up one */
 
 /* ---- hits into render() */
 typedef struct { uint8_t t, vel; int8_t semis; uint8_t pad; uint32_t due; } hit_t;
@@ -284,7 +296,7 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
         seq_chunk(f0 + c);
         for (i = 0; i < CH; i++) { mono[i] = 0; __asm__ volatile("" ::: "memory"); }   /* no memset call */
         sy_chunk(mono, CH);
-        for (i = 0; i < CH; i++) {              /* -4 dB for eight tracks, a soft knee above -6 dB, the limit */
+        for (i = 0; i < CH; i++) {              /* -4 dB for the tracks, a soft knee above -6 dB, the limit */
             int32_t x = (mono[i] * 5) >> 3, a = x < 0 ? -x : x;
             if (a > 16384) a = 16384 + ((a - 16384) >> 2);
             if (a > 32767) a = 32767;
@@ -310,11 +322,11 @@ static CB_AUDIO void render(int32_t *out, uint32_t n)
 
 /* ================================================================ MIDI */
 
-/* the controllers (on MIDI channels 1..8, for that track): 0..127 each, as the knobs */
+/* the controllers (on MIDI channels 1..9, for that track): 0..127 each, as the knobs */
 enum { CC_LEVEL = 7, CC_CMOS = 14, CC_HOLD, CC_OSC2, CC_XMOD, CC_MODE = 20, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH,
        CC_SPEED, CC_DIR, CC_RANGE, CC_LFO_SPEED, CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH };
 
-/* a note's track: MIDI channel 10 by the General MIDI drum map, channels 1..8 a track each, chromatically
+/* a note's track: MIDI channel 10 by the General MIDI drum map, channels 1..9 a track each, chromatically
  * (C4 at its TUNE); -1 none */
 static int note_track(uint32_t st, uint32_t key, int32_t *semis)
 {
@@ -417,8 +429,8 @@ static void kit_defaults(void)
     /* pattern 1: something to start from */
     S.pat[0].on[0] = 0x1111u;                   /* BD on the beats */
     S.pat[0].on[1] = 0x1010u;                   /* SD on 2 and 4 */
-    S.pat[0].on[4] = 0x1111u;                   /* CH on the beats, OH on the offbeats */
-    S.pat[0].on[5] = 0x4444u;
+    S.pat[0].on[T_CH] = 0x1111u;                   /* CH on the beats, OH on the offbeats */
+    S.pat[0].on[T_OH] = 0x4444u;
     S.pat[0].acc[0] = 0x0001u;
 #ifdef SY_STRESS
     /* the load test: every track on every step, ringing as long as it can, playing from power-on */
@@ -519,7 +531,7 @@ static void button(uint32_t id, uint32_t down)
     case HB_BTN_SEL: sel = (uint8_t)((sel + (func ? NT - 1u : 1u)) % NT); break;
     case HB_BTN_EDIT: page = (uint8_t)((page + 1u) % NPAGE); break;
     case HB_BTN_FX: acc_mode ^= 1u; break;      /* step keys set accents */
-    case HB_BTN_SEQ: S.mute ^= (uint8_t)(1u << sel); break;   /* mute the selected track */
+    case HB_BTN_SEQ: S.mute ^= (uint16_t)(1u << sel); break;   /* mute the selected track */
     case HB_BTN_ARP:
         if (func) { S.pat[S.cur].on[sel] = 0; S.pat[S.cur].acc[sel] = 0; show_msg("CLEARED"); }
         else show_msg("GLO+ARP: CLEAR");
@@ -593,7 +605,7 @@ static void ui(uint32_t ev, int32_t arg)
 #define C_ACT   HB_RGB(220, 60, 40)             /* an accent, a hit's flash */
 
 #define Y_TRK   24                              /* the tracks' rows */
-#define H_TRK   18
+#define H_TRK   16
 #define Y_PH    (Y_TRK + (int32_t)NT * H_TRK)   /* the playhead's strip */
 #define Y_INFO  (Y_PH + 6)                      /* the four lines below */
 #define X_GRID  44                              /* the steps: 16 of 12 px */
@@ -631,7 +643,7 @@ static void draw_name(uint32_t t, uint32_t fl)
     H->cv_begin(X_GRID, H_TRK, bg);
     if (t == sel) H->cv_rect(0, 0, 4, H_TRK, C_HEAD);
     if (fl) H->cv_rect(6, 1, 34, H_TRK - 2, C_ACT);
-    H->cv_text(9, 1, 0, TNAME[t], fl ? 0xFFFFu : muted ? C_DIM : C_INK);
+    H->cv_text(9, 0, 0, TNAME[t], fl ? 0xFFFFu : muted ? C_DIM : C_INK);
     H->cv_blit(0, Y_TRK + (int32_t)t * H_TRK);
 }
 
@@ -647,7 +659,7 @@ static void draw_steps(uint32_t t)
         uint16_t c = (s & 4u) ? C_OFF2 : C_OFF;
         if (p->on[t] >> s & 1u) c = muted ? C_DIM : (p->acc[t] >> s & 1u) ? C_ACT : C_INK;
         if (s >= len) H->cv_rect(x + 4, H_TRK / 2 - 1, W_CELL - 8, 2, C_OFF);
-        else H->cv_rect(x + 1, 3, W_CELL - 2, H_TRK - 6, c);
+        else H->cv_rect(x + 1, 2, W_CELL - 2, H_TRK - 4, c);
     }
     H->cv_blit(X_GRID, Y_TRK + (int32_t)t * H_TRK);
 }
@@ -816,11 +828,33 @@ static void draw(uint32_t full)
 
 /* ================================================================ start and stop */
 
+/* a kit saved by V05: its eight tracks round a new MT (MID TOM, no steps yet); 0: done */
+static int store_from_v1(void)
+{
+    static store1_t o;
+    uint32_t t, n, k;
+    if (H->bank_load(&o, sizeof o) != 0 || o.magic != STORE_MAGIC || o.version != 1u) return -1;
+    kit_defaults();
+    memset(S.pat, 0, sizeof S.pat);
+    for (t = 0; t < NT1; t++) {
+        n = t < T_MT ? t : t + 1u;
+        S.p[n] = o.p[t];
+        S.preset[n] = o.preset[t];
+        if (o.mute >> t & 1u) S.mute |= (uint16_t)(1u << n);
+        for (k = 0; k < NPAT; k++) { S.pat[k].on[n] = o.pat[k].on[t]; S.pat[k].acc[n] = o.pat[k].acc[t]; }
+    }
+    S.tempo = o.tempo; S.swing = o.swing; S.len = o.len; S.cur = o.cur;
+    S.voices = o.voices >= NT1 ? NT : o.voices; /* all of them, still */
+    return 0;
+}
+
 static int init(const hb_host_t *h)
 {
     uint32_t t;
     H = h;
-    if (H->bank_load(&S, sizeof S) != 0 || S.magic != STORE_MAGIC || S.version != STORE_VERSION) kit_defaults();
+    if (H->bank_load(&S, sizeof S) != 0 || S.magic != STORE_MAGIC || S.version != STORE_VERSION) {
+        if (store_from_v1() != 0) kit_defaults();
+    }
     for (t = 0; t < NT; t++) {                  /* (a damaged record: back into range) */
         sy_patch_t *p = &S.p[t];
         if (p->mode > 5u) p->mode = 0;

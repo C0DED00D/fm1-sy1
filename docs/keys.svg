@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 236" font-family="Helvetica,Arial,sans-serif" text-anchor="middle">
-<title>The FM-1 keys in SY1: the first 16 are the steps, the next 8 the drums</title><rect width="820" height="236" rx="8" fill="#f4efe4"/><g transform="translate(10,44)">
+<title>The FM-1 keys in SY1: the first 16 are the steps, the next 9 the drums</title><rect width="820" height="236" rx="8" fill="#f4efe4"/><g transform="translate(10,44)">
 <rect x="1" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
 <text x="25.0" y="146" font-size="15" font-weight="bold" fill="#28241f">1</text>
 <rect x="51" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
@@ -23,13 +23,13 @@
 <rect x="501" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
 <text x="525.0" y="146" font-size="15" font-weight="bold" fill="#28241f">LT</text>
 <rect x="551" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="575.0" y="146" font-size="15" font-weight="bold" fill="#28241f">HT</text>
+<text x="575.0" y="146" font-size="15" font-weight="bold" fill="#28241f">MT</text>
 <rect x="601" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="625.0" y="146" font-size="15" font-weight="bold" fill="#28241f">OH</text>
+<text x="625.0" y="146" font-size="15" font-weight="bold" fill="#28241f">CH</text>
 <rect x="651" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="675.0" y="146" font-size="15" font-weight="bold" fill="#28241f">ZAP</text>
-<rect x="701" y="0" width="48" height="160" rx="4" fill="#dcd8cf" stroke="#28241f"/>
-<text x="725.0" y="146" font-size="15" font-weight="normal" fill="#28241f"></text>
+<text x="675.0" y="146" font-size="15" font-weight="bold" fill="#28241f">MTL</text>
+<rect x="701" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
+<text x="725.0" y="146" font-size="15" font-weight="bold" fill="#28241f">ZAP</text>
 <rect x="751" y="0" width="48" height="160" rx="4" fill="#dcd8cf" stroke="#28241f"/>
 <text x="775.0" y="146" font-size="15" font-weight="normal" fill="#28241f"></text>
 <rect x="36" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
@@ -49,12 +49,12 @@
 <rect x="486" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
 <text x="501.0" y="81" font-size="12" font-weight="bold" fill="#fff">SD</text>
 <rect x="586" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
-<text x="601.0" y="81" font-size="12" font-weight="bold" fill="#fff">CH</text>
+<text x="601.0" y="81" font-size="12" font-weight="bold" fill="#fff">HT</text>
 <rect x="636" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
-<text x="651.0" y="81" font-size="12" font-weight="bold" fill="#fff">MTL</text>
+<text x="651.0" y="81" font-size="12" font-weight="bold" fill="#fff">OH</text>
 <rect x="736" y="0" width="30" height="95" rx="4" fill="#8a857c" stroke="#28241f"/>
 <text x="751.0" y="81" font-size="15" font-weight="normal" fill="#fff"></text>
 <text x="225.0" y="-16" font-size="16" fill="#28241f">Steps 1 to 16 of the selected drum</text>
-<text x="575.0" y="-16" font-size="16" font-weight="bold" fill="#961e1e">The 8 drums</text>
-<text x="750.0" y="-16" font-size="13" fill="#6b655a">not used</text>
+<text x="592.5" y="-16" font-size="16" font-weight="bold" fill="#961e1e">The 9 drums</text>
+<text x="767.5" y="-16" font-size="13" fill="#6b655a">not used</text>
 </g></svg>
