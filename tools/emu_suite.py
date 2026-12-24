@@ -323,6 +323,37 @@ def run_defaults():
         _DEF['bd'] = st.patch(0)
     return _DEF
 
+def _defaults():
+    """the kit as it comes: each track's LEVEL and its steps in pattern 1"""
+    if 'level' not in _DEF:
+        st = run('defaults_mix', Script(), 1200)
+        _DEF['level'] = [st.patch(k)['level'] for k in range(NT)]; _DEF['on'] = [st.on(0, k) for k in range(NT)]
+    return _DEF
+
+def sc_mix():
+    """the MIX screen while playing: BD up from its lower key, the others down on KNOB3, no step changed, and back"""
+    s = Script(); t = 1600
+    s.press(t, 'PLAY'); t += 600
+    s.key(t, 16); t += 200                    # BD
+    s.press(t, 'ENV'); t += 300
+    s.key(t, 15); t += 200                    # lower key 16: 127
+    for i in range(8): s.enc(t, 4, -2); t += 80    # KNOB3: the others down
+    shot = t + 600
+    a = run('mix1', s, shot)
+    a.lcd(os.path.join(HERE, 'shots', 'mix.png'))
+    lv = [a.patch(k)['level'] for k in range(NT)]; was = [_defaults()['level'][k] for k in range(NT)]
+    down = [was[k] - lv[k] for k in range(1, NT)]
+    check(lv[0] == 127, f'lower key 16: BD at 127 ({lv[0]})')
+    check(len(set(down)) == 1 and down[0] >= 16, f'KNOB3: the other eight all down by the same ({down})')
+    check(all(a.on(0, k) == _defaults()['on'][k] for k in range(NT)), 'no step changed')
+    s.press(t, 'EDIT'); t += 200
+    s.key(t, 1); t += 200                     # step 2 of BD
+    s.press(t, 'SAVE'); t += 800
+    s.press(t, 'PLAY'); t += 2500
+    b = run('mix2', s, t)
+    check(b.on(0, 0) == _defaults()['on'][0] | 2, f'EDIT: back, the lower keys are steps ({b.on(0, 0):04x})')
+    check(b.load_max < 85 and not any(b.voice_on), f'the worst audio block used {b.load_max:.1f} % of the CPU; stopped: nothing stuck')
+
 def sc_soak():
     """10 minutes at 160 BPM, every track busy, swing, knobs moved now and then: drift, stuck notes, the worst load"""
     s = Script(); t = 1600
@@ -385,7 +416,7 @@ def sc_worst():
     st.lcd(os.path.join(HERE, 'shots', 'worst.png'))
 
 SCENARIOS = dict(tracks=sc_tracks, pages=sc_pages, presets=sc_presets, sequencer=sc_sequencer, save=sc_save, save_playing=sc_save_playing, midi=sc_midi,
-                 soak=sc_soak, worst=sc_worst)
+                 mix=sc_mix, soak=sc_soak, worst=sc_worst)
 
 if __name__ == '__main__':
     os.makedirs(os.path.join(HERE, 'shots'), exist_ok=True)

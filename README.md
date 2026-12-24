@@ -58,8 +58,10 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **SEL:** the next track (GLO + SEL: the one before). **SEQ:** mute the selected track.
 - **OCT- / OCT+:** the pattern before or after (while playing, at the next bar). GLO + OCT: copy this pattern
   there first.
+- **ENV:** MIX, every track's LEVEL as a bar. The lower keys set the selected track's, KNOB4 finely; KNOB3 moves all the
+  others together. ENV or EDIT goes back.
 - **GLO + ARP:** clear the selected track's steps in this pattern.
-- **PRESETS:** a sound into the selected track (heard at once when stopped).
+- **PRESETS:** a sound into the selected track (heard at once when stopped); how loud the track was set stays.
 - **SAVE:** the kit, the settings and all 16 patterns, kept through power-offs.
 
 OSC2 and X-MOD are heard in the MODEs that use the second oscillator (B, C, D, E). Settings saved by V04 or

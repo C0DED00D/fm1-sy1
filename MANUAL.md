@@ -11,9 +11,10 @@ SY1 is a drum machine for the FM-1: nine drums, a 16-step sequencer and 16 patte
 1. [The kit](#1-the-kit)
 2. [Make a beat](#2-make-a-beat)
 3. [Shape a drum's sound](#3-shape-a-drums-sound)
-4. [Work with patterns](#4-work-with-patterns)
-5. [Go deeper into the sound](#5-go-deeper-into-the-sound)
-6. [Reference](#6-reference)
+4. [Set the volumes](#4-set-the-volumes)
+5. [Work with patterns](#5-work-with-patterns)
+6. [Go deeper into the sound](#6-go-deeper-into-the-sound)
+7. [Reference](#7-reference)
 
 ## 1. The kit
 
@@ -77,7 +78,10 @@ The bottom of the screen shows the selected drum, its sound and its settings. He
 | Hats and metal | HAT, OPEN HAT, METAL |
 | Effects | ZAP, BOING, DROP, LASER, RANDOM, UFO |
 
-Turning PRESETS replaces the changes you made to that drum's sound. Its hits stay.
+Turning PRESETS replaces the changes you made to that drum's sound. Its hits stay, and so does how loud you set it.
+
+These sounds are SY1's own. The Pearl SY-1 it is modelled on had only knobs, no presets. KICK, SNARE, TOM, HAT, METAL, ZAP
+and DROP were matched to recordings of a real SY-1; the others were set by ear.
 
 **Then adjust it** with KNOB1 to KNOB4. For most sounds, these are all you need:
 
@@ -101,7 +105,25 @@ If the bottom of the screen looks different, press **EDIT** until it says **SOUN
 | A longer open hat | Select OH. DECAY up |
 | A low, short clank | Select MTL. TUNE down, DECAY down |
 
-## 4. Work with patterns
+## 4. Set the volumes
+
+![The MIX screen: a volume bar for each drum, with BD at full](docs/mix.png)
+
+Press **ENV** for the MIX screen. Every drum's row becomes a volume bar. Press ENV again to go back to the steps.
+
+| To | Do this |
+| --- | --- |
+| Set a drum's volume | Press its **upper key**, then a **lower key**: 1 is quiet, 16 is full |
+| Adjust it finely | Turn **KNOB4** |
+| Turn all the *other* drums up or down together | Turn **KNOB3** |
+
+**To make the kick stand out:** press **ENV**, then **BD**, then lower key **16**. Then turn **KNOB3** down until the balance
+is right.
+
+You can do this while the beat plays. On this screen the lower keys set volume, so they do not change your hits. Press
+**SAVE** to keep the volumes.
+
+## 5. Work with patterns
 
 A pattern is one beat. There are 16; P01 at the top of the screen means you are on the first.
 
@@ -113,9 +135,9 @@ A pattern is one beat. There are 16; P01 at the top of the screen means you are 
 | Silence a drum for now | Select it and press **SEQ**. Press SEQ again to bring it back |
 | Change the tempo | Press **EDIT** until the screen says **SEQ**, then turn **KNOB1** |
 
-All the patterns share the same nine drum sounds, tempo and swing.
+All the patterns share the same nine drum sounds, volumes, tempo and swing.
 
-## 5. Go deeper into the sound
+## 6. Go deeper into the sound
 
 **EDIT** switches the knobs between four pages. The page's name is on the right of the screen: **SOUND**, **SWEEP**,
 **CMOS**, **SEQ**. The first three change the selected drum.
@@ -179,7 +201,7 @@ ALGORITHM and SELECT do the same as on the SOUND page.
 
 ALGORITHM changes the pattern and SELECT the drum.
 
-## 6. Reference
+## 7. Reference
 
 ### Every button
 
@@ -188,6 +210,7 @@ ALGORITHM changes the pattern and SELECT the drum.
 | **PLAY** | Start or stop |
 | **REC** | Live recording on or off |
 | **SAVE** | Keep the sounds, settings and all patterns |
+| **ENV** | The volumes (MIX), on or off |
 | **EDIT** | Next knob page |
 | **FX** | The lower keys set louder hits, on or off |
 | **SEQ** | Mute the selected drum, on or off |
@@ -195,13 +218,14 @@ ALGORITHM changes the pattern and SELECT the drum.
 | **OCT- / OCT+** | Previous or next pattern. With GLO: copy this pattern there |
 | **GLO + ARP** | Clear the selected drum's hits |
 
-For GLO, hold it and press the other button. HOME, ENV and LFO do nothing; LFO's light blinks on the beat.
+For GLO, hold it and press the other button. HOME and LFO do nothing; LFO's light blinks on the beat.
 
 ### If something seems wrong
 
 | What happens | Try |
 | --- | --- |
 | A drum makes no sound in the beat | If the screen says MUTE, press SEQ. Otherwise turn its LEVEL up |
+| The lower keys do not add hits | The MIX screen is open: press ENV |
 | The lower keys turn squares red | Louder hits are on: press FX |
 | Upper keys add hits you did not want | Recording is on: press REC |
 | The beat went silent after OCT+ | That pattern is empty: press OCT- |
@@ -218,4 +242,4 @@ Every note and controller number is in the [README](README.md#midi).
 
 ### Updating from an older version
 
-V07 moved the steps to the lower keys and the drums to the upper keys. Kits saved by V05 and V06 load as they were.
+V07 moved the steps to the lower keys and the drums to the upper keys, and added the MIX screen. Kits saved by V05 and V06 load as they were.

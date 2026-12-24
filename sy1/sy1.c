@@ -103,7 +103,7 @@ static uint32_t ck_pend;                        /* ... and that step */
 static uint8_t ck_resume = 0xFF;                /* where FC stopped, for FB */
 
 /* ---- the panel */
-static uint8_t sel, page, func, rec, acc_mode;
+static uint8_t sel, page, func, rec, acc_mode, mix;   /* mix: the MIX screen, every track's LEVEL */
 static uint8_t dirty = 1;
 static uint32_t msg_until;
 static const char *msg;
@@ -443,6 +443,23 @@ static void kit_defaults(void)
 
 #define NPAGE 4u                                /* SOUND, SWEEP / LFO, CMOS / HOLD, SEQUENCER */
 
+/* LEVEL on MIX's bar of 16: the level a lower key sets, and how many keys that lights */
+#define MIX_LEVEL(s) ((((s) + 1u) * 127u + 8u) / 16u)
+static uint32_t mix_keys(uint32_t level) { uint32_t n = (level * 16u + 63u) / 127u; return n || !level ? n : 1u; }
+
+/* every track but the selected one louder or softer together, as far as the first of them can go: the balance
+ * between them stays */
+static void mix_others(int32_t d)
+{
+    uint32_t t;
+    for (t = 0; t < NT; t++) if (t != sel) {
+        int32_t l = S.p[t].level;
+        if (l + d > 127) d = 127 - l;
+        if (l && l + d < 1) d = 1 - l;          /* (one that is silent already does not hold the others) */
+    }
+    for (t = 0; t < NT; t++) if (t != sel && S.p[t].level) S.p[t].level = (uint8_t)(S.p[t].level + d);
+}
+
 static void encoder(uint32_t id, int32_t d)
 {
     sy_patch_t *p = &S.p[sel];
@@ -450,8 +467,20 @@ static void encoder(uint32_t id, int32_t d)
     if (id == HB_ENC_PRESETS) {                 /* a sound into the selected track */
         int32_t i = (int32_t)S.preset[sel] + d;
         while (i < 0) i += (int32_t)SY_NPRESET;
-        load_preset(sel, (uint32_t)i);
+        {   /* the track stays as much louder or softer than its sound's own level as it was set */
+            int32_t was = p->level, off = was - SY_PRESET[S.preset[sel] % SY_NPRESET].level;
+            load_preset(sel, (uint32_t)i);
+            p->level = (uint8_t)(was ? clampi(p->level + off, 1, 127) : 0);
+        }
         if (!playing) queue_hit(sel, 0, 100u);  /* heard at once */
+        return;
+    }
+    if (mix) {
+        if (id == HB_ENC_SELECT) sel = (uint8_t)clampi((int32_t)sel + d, 0, NT - 1u);
+        else if (id == HB_ENC_KNOB3) mix_others(step);
+        else if (id == HB_ENC_KNOB4) p->level = (uint8_t)clampi(p->level + step, 0, 127);
+        else return;
+        dirty = 1;
         return;
     }
     if (page == 3u) {                           /* the sequencer */
@@ -532,7 +561,8 @@ static void button(uint32_t id, uint32_t down)
         break;
     case HB_BTN_REC: rec ^= 1u; break;
     case HB_BTN_SEL: sel = (uint8_t)((sel + (func ? NT - 1u : 1u)) % NT); break;
-    case HB_BTN_EDIT: page = (uint8_t)((page + 1u) % NPAGE); break;
+    case HB_BTN_EDIT: if (mix) mix = 0; else page = (uint8_t)((page + 1u) % NPAGE); break;
+    case HB_BTN_ENV: mix ^= 1u; break;          /* the volumes, and back */
     case HB_BTN_FX: acc_mode ^= 1u; break;      /* step keys set accents */
     case HB_BTN_SEQ: S.mute ^= (uint16_t)(1u << sel); break;   /* mute the selected track */
     case HB_BTN_ARP:
@@ -577,7 +607,10 @@ static void ui(uint32_t ev, int32_t arg)
         uint32_t s, t;
         for (s = 0; s < NS && STEP_KEY[s] != id; s++) { }
         for (t = 0; t < NT && TRACK_KEY[t] != id; t++) { }
-        if (s < NS) {                           /* a step of the selected track */
+        if (s < NS && mix) {                    /* MIX: the selected track's LEVEL */
+            S.p[sel].level = (uint8_t)MIX_LEVEL(s);
+            dirty = 1;
+        } else if (s < NS) {                    /* a step of the selected track */
             pat_t *p = &S.pat[S.cur];
             uint16_t b = (uint16_t)(1u << s);
             if (acc_mode) {
@@ -671,6 +704,16 @@ static void draw_steps(uint32_t t)
     H->cv_blit(X_GRID, Y_TRK + (int32_t)t * H_TRK);
 }
 
+/* MIX: a track's LEVEL as a bar, as long as 16 steps at 127 */
+static void draw_level(uint32_t t)
+{
+    uint32_t l = S.p[t].level, s;
+    H->cv_begin(240 - X_GRID, H_TRK, t == sel ? C_SEL : C_BG);
+    for (s = 0; s < NS; s++) H->cv_rect((int32_t)s * W_CELL + 1, H_TRK / 2 - 1, W_CELL - 2, 2, C_OFF2);
+    if (l) H->cv_rect(1, 3, (int32_t)(l * (NS * W_CELL - 2u) / 127u) + 1, H_TRK - 6, (S.mute >> t & 1u) ? C_DIM : t == sel ? C_HEAD : C_INK);
+    H->cv_blit(X_GRID, Y_TRK + (int32_t)t * H_TRK);
+}
+
 /* a line of two label / value pairs */
 static void draw_pairs(uint32_t i, const char *a, const char *va, const char *b, const char *vb, uint32_t full)
 {
@@ -690,7 +733,7 @@ static void draw_pairs(uint32_t i, const char *a, const char *va, const char *b,
 static void draw_track_line(uint32_t full)
 {
     static const char *const PAGE[NPAGE] = {"SOUND", "SWEEP", "CMOS", "SEQ"};
-    const char *nm = SY_PRESET[S.preset[sel] % SY_NPRESET].name, *pg = PAGE[page];
+    const char *nm = SY_PRESET[S.preset[sel] % SY_NPRESET].name, *pg = mix ? "MIX" : PAGE[page];
     char t[48], *q = put(t, TNAME[sel]);
     *q++ = '|'; q = put(q, nm); *q++ = '|'; q = put(q, pg); *q++ = (char)('0' + (S.mute >> sel & 1u)); *q = 0;
     if (!full && same(t, info_shown[0])) return;
@@ -711,6 +754,8 @@ static void draw(uint32_t full)
     static const char *const WAVE[3] = {"OFF", "SQR", "TRI"};
     char v1[16], v2[16], *q;
     uint32_t now = H->ms(), t, fl = 0;
+    static uint8_t mix_shown;
+    if (mix != mix_shown) { mix_shown = mix; memset(row_shown, 0xFF, sizeof row_shown); }   /* bars for steps, or back */
     if (full) {
         H->fill(0, 0, 240, 240, C_BG);
         memset(row_shown, 0xFF, sizeof row_shown);
@@ -758,7 +803,8 @@ static void draw(uint32_t full)
             const pat_t *pt = &S.pat[S.cur];
             uint32_t key = (uint32_t)pt->on[t] ^ ((uint32_t)pt->acc[t] << 16) ^ ((uint32_t)S.len << 8) ^ (S.cur << 12)
                            ^ ((uint32_t)(t == sel) << 28) ^ ((S.mute >> t & 1u) << 29);
-            if (key != row_shown[t] || full) { row_shown[t] = key; draw_steps(t); budget -= 2u; }
+            if (mix) key = S.p[t].level | ((uint32_t)(t == sel) << 8) | ((S.mute >> t & 1u) << 9);
+            if (key != row_shown[t] || full) { row_shown[t] = key; if (mix) draw_level(t); else draw_steps(t); budget -= 2u; }
         }
     }
     /* the playhead */
@@ -773,7 +819,12 @@ static void draw(uint32_t full)
     if (dirty || full) {
         dirty = 0;
         draw_track_line(full);
-        if (page == 3u) {
+        if (mix) {
+            draw_pairs(1, "UPPER", "DRUM", "LOWER", "LEVEL", full);
+            draw_pairs(2, "KNOB3", "", "KNOB4", "", full);
+            put_num(v2, p->level, 0);
+            draw_pairs(3, "OTHERS", "- / +", "LEVEL", v2, full);
+        } else if (page == 3u) {
             q = put(v1, "P"); put_num2(q, (int32_t)S.cur + 1);
             draw_pairs(1, "PATTERN", v1, "KEYS", acc_mode ? "ACCENT" : "STEPS", full);
             put_num(v1, S.tempo, 0);
@@ -815,6 +866,7 @@ static void draw(uint32_t full)
         memset(want, 0, sizeof want);
         for (i = 0; i < NS; i++) {
             uint32_t on = i < len ? pt->on[sel] >> i & 1u : 0u;
+            if (mix) { want[HB_LED_KEY(STEP_KEY[i])] = (uint8_t)(i < mix_keys(S.p[sel].level)); continue; }
             want[HB_LED_KEY(STEP_KEY[i])] = (uint8_t)(i == s ? (on ? 0u : 2u) : on);
         }
         for (t = 0; t < NT; t++) want[HB_LED_KEY(TRACK_KEY[t])] = (uint8_t)(t == sel ? 1u : (fl >> t & 1u) ? 2u : 0u);
@@ -822,7 +874,8 @@ static void draw(uint32_t full)
         want[HB_BTN_REC] = rec;
         want[HB_BTN_FX] = acc_mode;
         want[HB_BTN_SEQ] = (uint8_t)(S.mute >> sel & 1u);
-        want[HB_BTN_EDIT] = page != 0u;
+        want[HB_BTN_EDIT] = page != 0u && !mix;
+        want[HB_BTN_ENV] = mix;
         want[HB_BTN_LFO] = (uint8_t)(playing && s < NS && (s & 3u) == 0u);   /* the beat */
         for (i = 0; i < HB_LED_KEY(27); i++) {
             if (led_init && want[i] == led_shown[i]) continue;
@@ -878,7 +931,7 @@ static int init(const hb_host_t *h)
     if (S.voices < 1u || S.voices > NT) S.voices = NT;
     if (S.cur >= NPAT) S.cur = 0;
     sy_init(H->rand ? H->rand() : 0x5EED1u);    /* each power-on its own component spread */
-    sel = 0; page = 0; rec = 0; acc_mode = 0;
+    sel = 0; page = 0; rec = 0; acc_mode = 0; mix = 0;
     playing = 0; step_now = 0xFF; next_pat = 0xFF; ext_clock = 0;
     dirty = 1;
 #ifdef SY_STRESS

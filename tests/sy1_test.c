@@ -356,6 +356,57 @@ int main(void)
     CHECK(S.pat[5].on[7] == 0xBEEFu && S.tempo == 99 && S.preset[2] == 1, "a restart loads the kit and the patterns");
     hb_module.draw(1);
 
+    printf("mix\n");
+    {
+        uint8_t l0[NT]; uint16_t on0 = S.pat[S.cur].on[0], pg = page; int32_t spread;
+        mix = 0; sel = 0; btn(HB_BTN_ENV);
+        for (k = 0; k < NT; k++) { S.preset[k] = TPRESET[k]; S.p[k] = SY_PRESET[TPRESET[k]]; l0[k] = S.p[k].level; }
+        CHECK(mix == 1, "ENV: the MIX screen");
+        key(STEP_KEY[15]);
+        CHECK(S.p[0].level == 127 && S.pat[S.cur].on[0] == on0, "lower key 16: BD at 127, no step touched");
+        hb_module.draw(0);
+        CHECK(leds[HB_LED_KEY(STEP_KEY[15])] == 1 && leds[HB_BTN_ENV] == 1, "all 16 lower keys lit, and ENV");
+        key(STEP_KEY[7]); hb_module.draw(0);
+        CHECK(S.p[0].level == 64 && leds[HB_LED_KEY(STEP_KEY[7])] == 1 && leds[HB_LED_KEY(STEP_KEY[8])] == 0, "lower key 8: half, 8 keys lit");
+        for (i = 0, k = 0; k < NS; k++) { key(STEP_KEY[k]); i += mix_keys(S.p[0].level) == k + 1u; }
+        CHECK(i == NS, "each lower key lights itself and those before it (%u)", (unsigned)i);
+        encoder(HB_ENC_KNOB3, -2);
+        for (i = 0, k = 1; k < NT; k++) i += S.p[k].level == l0[k] - 2;
+        CHECK(i == NT - 1u && S.p[0].level == 127, "KNOB3: the other eight down by 2, BD as it was");
+        spread = S.p[1].level - S.p[5].level;
+        for (k = 0; k < 90; k++) encoder(HB_ENC_KNOB3, -3);
+        for (i = 0, k = 1; k < NT; k++) i += S.p[k].level >= 1;
+        CHECK(i == NT - 1u && S.p[1].level - S.p[5].level == spread, "KNOB3 all the way down: none silent, their balance kept");
+        for (k = 0; k < 90; k++) encoder(HB_ENC_KNOB3, 3);
+        for (i = 0, k = 1; k < NT; k++) i += S.p[k].level == 127;
+        CHECK(i >= 1u && S.p[1].level - S.p[5].level == spread, "KNOB3 all the way up: the loudest at 127, their balance kept");
+        encoder(HB_ENC_KNOB4, -2);
+        CHECK(S.p[0].level == 125, "KNOB4: BD's LEVEL");
+        S.p[0].level = 100; encoder(HB_ENC_PRESETS, 1); encoder(HB_ENC_PRESETS, -1);
+        CHECK(S.preset[0] == TPRESET[0] && S.p[0].level == 100, "PRESETS there and back: BD's volume as it was set");
+        S.p[0].level = 0; encoder(HB_ENC_PRESETS, 1);
+        CHECK(S.p[0].level == 0, "PRESETS on a silent track: still silent");
+        {   /* what is heard: BD against SD, each struck on its own */
+            int32_t pk[4] = {0, 0, 0, 0}, c;
+            static const uint8_t LV[4][2] = {{0, 127}, {0, 64}, {1, 105}, {1, 53}};
+            S.p[0] = SY_PRESET[TPRESET[0]]; S.p[1] = SY_PRESET[TPRESET[1]];
+            for (i = 0; i < 4u; i++) {
+                quiet(); S.p[LV[i][0]].level = LV[i][1]; queue_hit(LV[i][0], 0, 100u);
+                for (k = 0; k < SR / 4u / CH; k++) if ((c = chunk()) > pk[i]) pk[i] = c;
+            }
+            quiet();
+            CHECK(pk[1] * 100 / pk[0] >= 46 && pk[1] * 100 / pk[0] <= 55, "BD at half LEVEL: half the output (%d of %d)", pk[1], pk[0]);
+            CHECK(pk[3] * 100 / pk[2] >= 42 && pk[3] * 100 / pk[2] <= 60, "SD too (%d of %d)", pk[3], pk[2]);
+            printf("  BD at 127 peaks at %d, SD at 53 at %d\n", pk[0], pk[3]);
+        }
+        btn(HB_BTN_EDIT);
+        CHECK(mix == 0 && page == pg, "EDIT: back to the page before");
+        key(STEP_KEY[3]);
+        CHECK(S.pat[S.cur].on[0] == (on0 ^ 8u), "the lower keys are steps again");
+        key(STEP_KEY[3]); kit_defaults();
+        hb_module.draw(1);
+    }
+
     printf("a V05 save\n");                     /* eight tracks: each comes back under its own name, MT new and empty */
     {
         static const uint8_t to[NT1] = {0, 1, 2, 4, 5, 6, 7, 8};
