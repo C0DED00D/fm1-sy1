@@ -1,60 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 236" font-family="Helvetica,Arial,sans-serif" text-anchor="middle">
-<title>The FM-1 keys in SY1: the first 16 are the steps, the next 9 the drums</title><rect width="820" height="236" rx="8" fill="#f4efe4"/><g transform="translate(10,44)">
-<rect x="1" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="25.0" y="146" font-size="15" font-weight="bold" fill="#28241f">1</text>
-<rect x="51" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="75.0" y="146" font-size="15" font-weight="normal" fill="#28241f">3</text>
-<rect x="101" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="125.0" y="146" font-size="15" font-weight="bold" fill="#28241f">5</text>
-<rect x="151" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="175.0" y="146" font-size="15" font-weight="normal" fill="#28241f">7</text>
-<rect x="201" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="225.0" y="146" font-size="15" font-weight="normal" fill="#28241f">8</text>
-<rect x="251" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="275.0" y="146" font-size="15" font-weight="normal" fill="#28241f">10</text>
-<rect x="301" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="325.0" y="146" font-size="15" font-weight="normal" fill="#28241f">12</text>
-<rect x="351" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="375.0" y="146" font-size="15" font-weight="bold" fill="#28241f">13</text>
-<rect x="401" y="0" width="48" height="160" rx="4" fill="#ffffff" stroke="#28241f"/>
-<text x="425.0" y="146" font-size="15" font-weight="normal" fill="#28241f">15</text>
-<rect x="451" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="475.0" y="146" font-size="15" font-weight="bold" fill="#28241f">BD</text>
-<rect x="501" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="525.0" y="146" font-size="15" font-weight="bold" fill="#28241f">LT</text>
-<rect x="551" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="575.0" y="146" font-size="15" font-weight="bold" fill="#28241f">MT</text>
-<rect x="601" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="625.0" y="146" font-size="15" font-weight="bold" fill="#28241f">CH</text>
-<rect x="651" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="675.0" y="146" font-size="15" font-weight="bold" fill="#28241f">MTL</text>
-<rect x="701" y="0" width="48" height="160" rx="4" fill="#e9a7a0" stroke="#28241f"/>
-<text x="725.0" y="146" font-size="15" font-weight="bold" fill="#28241f">ZAP</text>
-<rect x="751" y="0" width="48" height="160" rx="4" fill="#dcd8cf" stroke="#28241f"/>
-<text x="775.0" y="146" font-size="15" font-weight="normal" fill="#28241f"></text>
-<rect x="36" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="51.0" y="81" font-size="15" font-weight="normal" fill="#fff">2</text>
-<rect x="86" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="101.0" y="81" font-size="15" font-weight="normal" fill="#fff">4</text>
-<rect x="136" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="151.0" y="81" font-size="15" font-weight="normal" fill="#fff">6</text>
-<rect x="236" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="251.0" y="81" font-size="15" font-weight="bold" fill="#fff">9</text>
-<rect x="286" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="301.0" y="81" font-size="15" font-weight="normal" fill="#fff">11</text>
-<rect x="386" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="401.0" y="81" font-size="15" font-weight="normal" fill="#fff">14</text>
-<rect x="436" y="0" width="30" height="95" rx="4" fill="#3a342e" stroke="#28241f"/>
-<text x="451.0" y="81" font-size="15" font-weight="normal" fill="#fff">16</text>
-<rect x="486" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
-<text x="501.0" y="81" font-size="12" font-weight="bold" fill="#fff">SD</text>
-<rect x="586" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
-<text x="601.0" y="81" font-size="12" font-weight="bold" fill="#fff">HT</text>
-<rect x="636" y="0" width="30" height="95" rx="4" fill="#7d1a1a" stroke="#28241f"/>
-<text x="651.0" y="81" font-size="12" font-weight="bold" fill="#fff">OH</text>
-<rect x="736" y="0" width="30" height="95" rx="4" fill="#8a857c" stroke="#28241f"/>
-<text x="751.0" y="81" font-size="15" font-weight="normal" fill="#fff"></text>
-<text x="225.0" y="-16" font-size="16" fill="#28241f">Steps 1 to 16 of the selected drum</text>
-<text x="592.5" y="-16" font-size="16" font-weight="bold" fill="#961e1e">The 9 drums</text>
-<text x="767.5" y="-16" font-size="13" fill="#6b655a">not used</text>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 330" font-family="Helvetica,Arial,sans-serif" text-anchor="middle">
+<title>The FM-1 keys in SY1. Upper row: the nine drums, BD to ZAP. Lower row: steps 1 to 16.</title>
+<rect width="1020" height="330" rx="12" fill="#2b2b30"/>
+<text x="18" y="27" font-size="18" font-weight="bold" fill="#ff9d91" text-anchor="start">UPPER KEYS: pick a drum and hear it</text>
+<text x="18" y="314" font-size="18" font-weight="bold" fill="#f4efe4" text-anchor="start">LOWER KEYS: steps 1 to 16 of that drum</text>
+<rect x="50.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="76.0" y="86" font-size="19" font-weight="bold" fill="#fff">BD</text>
+<text x="76.0" y="104" font-size="11" fill="#fff">Bass</text>
+<rect x="112.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="138.0" y="86" font-size="19" font-weight="bold" fill="#fff">SD</text>
+<text x="138.0" y="104" font-size="11" fill="#fff">Snare</text>
+<rect x="174.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="200.0" y="86" font-size="19" font-weight="bold" fill="#fff">LT</text>
+<text x="200.0" y="104" font-size="11" fill="#fff">Low</text>
+<text x="200.0" y="116" font-size="11" fill="#fff">tom</text>
+<rect x="298.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="324.0" y="86" font-size="19" font-weight="bold" fill="#fff">MT</text>
+<text x="324.0" y="104" font-size="11" fill="#fff">Mid</text>
+<text x="324.0" y="116" font-size="11" fill="#fff">tom</text>
+<rect x="360.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="386.0" y="86" font-size="19" font-weight="bold" fill="#fff">HT</text>
+<text x="386.0" y="104" font-size="11" fill="#fff">High</text>
+<text x="386.0" y="116" font-size="11" fill="#fff">tom</text>
+<rect x="484.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="510.0" y="86" font-size="19" font-weight="bold" fill="#fff">CH</text>
+<text x="510.0" y="104" font-size="11" fill="#fff">Closed</text>
+<text x="510.0" y="116" font-size="11" fill="#fff">hat</text>
+<rect x="546.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="572.0" y="86" font-size="19" font-weight="bold" fill="#fff">OH</text>
+<text x="572.0" y="104" font-size="11" fill="#fff">Open</text>
+<text x="572.0" y="116" font-size="11" fill="#fff">hat</text>
+<rect x="608.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="634.0" y="86" font-size="19" font-weight="bold" fill="#fff">MTL</text>
+<text x="634.0" y="104" font-size="11" fill="#fff">Metal</text>
+<rect x="732.0" y="42" width="52" height="92" rx="24" fill="#b3281e"/>
+<text x="758.0" y="86" font-size="19" font-weight="bold" fill="#fff">ZAP</text>
+<text x="758.0" y="104" font-size="11" fill="#fff">Zap</text>
+<rect x="794.0" y="42" width="52" height="92" rx="24" fill="#45434a"/>
+<rect x="918.0" y="42" width="52" height="92" rx="24" fill="#45434a"/>
+<rect x="19" y="146" width="52" height="108" rx="24" fill="#fffaf0"/>
+<text x="45.0" y="207" font-size="21" font-weight="bold" fill="#28241f">1</text>
+<rect x="81" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="107.0" y="207" font-size="21" font-weight="normal" fill="#28241f">2</text>
+<rect x="143" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="169.0" y="207" font-size="21" font-weight="normal" fill="#28241f">3</text>
+<rect x="205" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="231.0" y="207" font-size="21" font-weight="normal" fill="#28241f">4</text>
+<rect x="267" y="146" width="52" height="108" rx="24" fill="#fffaf0"/>
+<text x="293.0" y="207" font-size="21" font-weight="bold" fill="#28241f">5</text>
+<rect x="329" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="355.0" y="207" font-size="21" font-weight="normal" fill="#28241f">6</text>
+<rect x="391" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="417.0" y="207" font-size="21" font-weight="normal" fill="#28241f">7</text>
+<rect x="453" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="479.0" y="207" font-size="21" font-weight="normal" fill="#28241f">8</text>
+<rect x="515" y="146" width="52" height="108" rx="24" fill="#fffaf0"/>
+<text x="541.0" y="207" font-size="21" font-weight="bold" fill="#28241f">9</text>
+<rect x="577" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="603.0" y="207" font-size="21" font-weight="normal" fill="#28241f">10</text>
+<rect x="639" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="665.0" y="207" font-size="21" font-weight="normal" fill="#28241f">11</text>
+<rect x="701" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="727.0" y="207" font-size="21" font-weight="normal" fill="#28241f">12</text>
+<rect x="763" y="146" width="52" height="108" rx="24" fill="#fffaf0"/>
+<text x="789.0" y="207" font-size="21" font-weight="bold" fill="#28241f">13</text>
+<rect x="825" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="851.0" y="207" font-size="21" font-weight="normal" fill="#28241f">14</text>
+<rect x="887" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="913.0" y="207" font-size="21" font-weight="normal" fill="#28241f">15</text>
+<rect x="949" y="146" width="52" height="108" rx="24" fill="#cfc8b8"/>
+<text x="975.0" y="207" font-size="21" font-weight="normal" fill="#28241f">16</text>
+<path d="M22 264v7h232v-7" fill="none" stroke="#a7a094" stroke-width="2"/><text x="138" y="289" font-size="14" fill="#cfc8b8">beat 1</text>
+<path d="M270 264v7h232v-7" fill="none" stroke="#a7a094" stroke-width="2"/><text x="386" y="289" font-size="14" fill="#cfc8b8">beat 2</text>
+<path d="M518 264v7h232v-7" fill="none" stroke="#a7a094" stroke-width="2"/><text x="634" y="289" font-size="14" fill="#cfc8b8">beat 3</text>
+<path d="M766 264v7h232v-7" fill="none" stroke="#a7a094" stroke-width="2"/><text x="882" y="289" font-size="14" fill="#cfc8b8">beat 4</text>
+</svg>

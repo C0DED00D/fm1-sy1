@@ -206,13 +206,25 @@ int main(void)
     printf("kit\n");
     bank_has = 0; hb_module.init(&HOST); quiet();
     for (k = 0; k < NT; k++) CHECK(S.preset[k] == TPRESET[k], "track %u starts with %s", k + 1, SY_PRESET[TPRESET[k]].name);
-    key(KEY_TRACK + 1); adv(32);
-    CHECK(sel == 1 && SYV[1].on && nvoices() == 1, "key A#4: selects SD and strikes it, on its own voice");
-    key(KEY_TRACK + 1); adv(32);
+    {   /* the 16 white keys in order are the steps, the first nine black ones the tracks, the last two nothing */
+        uint32_t w = 0, b = 0, good = 1;
+        for (k = 0; k < 27u; k++) {
+            uint32_t n = (k + 5u) % 12u, black = n == 1u || n == 3u || n == 6u || n == 8u || n == 10u;
+            uint16_t before = S.pat[S.cur].on[sel]; uint8_t was = sel;
+            key(k);
+            if (!black) { good &= sel == was && (S.pat[S.cur].on[sel] ^ before) == (1u << w); w++; key(k); }
+            else { good &= sel == (b < NT ? b : was) && S.pat[S.cur].on[was] == before; b++; }
+        }
+        CHECK(good && w == 16u && b == 11u, "white keys: steps 1..16; black keys: BD..ZAP, then two that do nothing");
+        adv(32); quiet();
+    }
+    key(TRACK_KEY[1]); adv(32);
+    CHECK(sel == 1 && SYV[1].on && nvoices() == 1, "key G#3: selects SD and strikes it, on its own voice");
+    key(TRACK_KEY[1]); adv(32);
     CHECK(nvoices() == 1, "struck again: the same voice, restarted (no second one)");
-    key(KEY_TRACK + T_OH); adv(32);
+    key(TRACK_KEY[T_OH]); adv(32);
     CHECK(SYV[T_OH].on && !SYV[T_OH].fade, "OH rings");
-    key(KEY_TRACK + T_CH); adv(32);
+    key(TRACK_KEY[T_CH]); adv(32);
     CHECK(SYV[T_CH].on && (!SYV[T_OH].on || SYV[T_OH].fade), "CH chokes OH");
     adv(SR / 50u);
     CHECK(!SYV[T_OH].on, "OH gone within 20 ms of the choke");
@@ -255,11 +267,11 @@ int main(void)
     btn(HB_BTN_OCT_DOWN); until_hit(0, SR * 3u);
     CHECK(S.cur == 0, "OCT-: back to pattern 1");
     sel = 8;
-    key(3);
+    key(STEP_KEY[3]);
     CHECK(S.pat[0].on[8] == 0x0008u, "step key 4: ZAP on step 4");
-    btn(HB_BTN_FX); key(3); btn(HB_BTN_FX);
+    btn(HB_BTN_FX); key(STEP_KEY[3]); btn(HB_BTN_FX);
     CHECK(S.pat[0].acc[8] == 0x0008u, "FX then step key 4: accented");
-    key(3);
+    key(STEP_KEY[3]);
     CHECK(S.pat[0].on[8] == 0 && S.pat[0].acc[8] == 0, "step key 4 again: off, accent too");
     sel = 0; btn(HB_BTN_SEQ);
     CHECK(S.mute == 1u, "SEQ: BD muted");
@@ -271,7 +283,7 @@ int main(void)
     btn(HB_BTN_SEQ); sel = 0;
     btn(HB_BTN_REC);
     while (step_now != 2u) chunk();
-    key(KEY_TRACK + 7);
+    key(TRACK_KEY[7]);
     CHECK(S.pat[0].on[7] & 0x000Cu, "REC: MTL struck on step 3 is recorded there (or on step 4)");
     btn(HB_BTN_REC);
     btn(HB_BTN_PLAY); adv(32);
@@ -332,8 +344,8 @@ int main(void)
     hb_module.midi(0x99u, 46, 100); adv(32);
     CHECK(SYV[T_OH].on, "channel 10 note 46 through midi(): OH");
     sel = 1; S.cur = 0; S.len = NS; hb_module.draw(0);
-    CHECK(leds[HB_LED_KEY(4)] == 1 && leds[HB_LED_KEY(12)] == 1 && leds[HB_LED_KEY(0)] == 0, "the step keys light SD's steps 5 and 13 (%u %u %u, cur %u on %04x)", leds[HB_LED_KEY(4)], leds[HB_LED_KEY(12)], leds[HB_LED_KEY(0)], S.cur, S.pat[S.cur].on[1]);
-    CHECK(leds[HB_LED_KEY(KEY_TRACK + 1)] == 1, "the SD key lit");
+    CHECK(leds[HB_LED_KEY(STEP_KEY[4])] == 1 && leds[HB_LED_KEY(STEP_KEY[12])] == 1 && leds[HB_LED_KEY(STEP_KEY[0])] == 0, "the step keys light SD's steps 5 and 13 (%u %u %u, cur %u on %04x)", leds[HB_LED_KEY(STEP_KEY[4])], leds[HB_LED_KEY(STEP_KEY[12])], leds[HB_LED_KEY(STEP_KEY[0])], S.cur, S.pat[S.cur].on[1]);
+    CHECK(leds[HB_LED_KEY(TRACK_KEY[1])] == 1, "the SD key lit");
 
     printf("save\n");
     S.pat[5].on[7] = 0xBEEFu; S.tempo = 99;

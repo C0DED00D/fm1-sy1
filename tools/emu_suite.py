@@ -24,12 +24,13 @@ for line in open(SYMS_FILE):
 
 NT, NS = 9, 16
 TNAME = ['BD', 'SD', 'LT', 'MT', 'HT', 'CH', 'OH', 'MTL', 'ZAP']
+KEYS = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26] + [1, 3, 5, 8, 10, 13, 15, 17, 20]   # white: steps; black: tracks
 STEP120 = 44100 * 15 / 120                      # frames a 16th at 120 BPM
 
 class Script:
     def __init__(self): self.items = []
     def press(self, t, key, hold=60): self.items += [f'{t}:{key}', f'{t + hold}:{key}^']; return self
-    def key(self, t, k, hold=60): return self.press(t, f'n{k}', hold)
+    def key(self, t, k, hold=60): return self.press(t, f'n{KEYS[k]}', hold)     # k: 0..15 a step, 16..24 a track
     def enc(self, t, e, clicks): self.items.append(f'{t}:e{e}:{clicks:+d}'); return self
     def midi(self, t, hexs): self.items.append(f'{t}:m{hexs}'); return self
     def combo(self, t, mod, key): self.items += [f'{t}:{mod}', f'{t + 40}:{key}', f'{t + 100}:{key}^', f'{t + 160}:{mod}^']; return self
@@ -102,7 +103,7 @@ def sc_tracks():
     st = run('tracks', s, t + 1500)
     tr = st.strikes()
     got = [x['t'] for x in tr]
-    check(got[:NT] == list(range(NT)), f'keys A4..F5 strike BD..ZAP in order ({got[:NT]})')
+    check(got[:NT] == list(range(NT)), f'the first nine black keys strike BD..ZAP in order ({got[:NT]})')
     check(got[NT:2 * NT] == list(range(NT)), f'MIDI ch 10 GM notes {gm} strike BD..ZAP ({got[NT:2 * NT]})')
     check(got[2 * NT:3 * NT] == list(range(NT)), f'MIDI channels 1..9 strike tracks 1..9 ({got[2 * NT:3 * NT]})')
     check(all(x['src'] == 1 for x in tr[NT:3 * NT]), 'MIDI notes take the fast path (played at their due frame)')

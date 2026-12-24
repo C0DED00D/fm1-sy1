@@ -28,7 +28,7 @@ installs SY1, and updates it later.
 | Track | BD | SD | LT | MT | HT | CH | OH | MTL | ZAP |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Sound at first | KICK | SNARE | TOM | MID TOM | HI TOM | HAT | OPEN HAT | METAL | ZAP |
-| Key (select, strike) | A4 | A#4 | B4 | C5 | C#5 | D5 | D#5 | E5 | F5 |
+| Upper key (select, strike) | F#3 | G#3 | A#3 | C#4 | D#4 | F#4 | G#4 | A#4 | C#5 |
 | MIDI channel 10 (GM) | 35, 36 | 38, 40 | 41, 43, 45 | 47, 48 | 50 | 42, 44 | 46 | 49, 51, 56 | 37, 39 |
 
 Sounds (PRESETS loads one into the selected track): TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM,
@@ -50,8 +50,8 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 | KNOB3 | WIDTH | LFO SPEED | OSC2, -24..+24 semitones | LENGTH 1..16 |
 | KNOB4 | LEVEL | LFO DEPTH | X-MOD | VOICES 1..9 |
 
-- **Keys F3 to G#4:** the 16 steps of the selected track (lit: on; the playhead lights an empty step dimly).
-- **Keys A4 to F5:** the nine tracks: select one and strike it.
+- **Lower (white) keys, F3 to G5:** the 16 steps of the selected track (lit: on; the playhead lights an empty step dimly).
+- **Upper (black) keys, F#3 to C#5:** the nine tracks: select one and strike it. The last two do nothing.
 - **PLAY:** start / stop (under MIDI clock, the clock starts and stops it).
 - **REC:** while playing, a track key also writes its hit onto the nearest step.
 - **FX:** the step keys set accents.
@@ -64,7 +64,7 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 
 OSC2 and X-MOD are heard in the MODEs that use the second oscillator (B, C, D, E). Settings saved by V04 or
 earlier are not read (it starts from the kit above and pattern 1). A V05 save is: its eight tracks come back round an
-empty MT, new in V06, which moved HT to ZAP up a key and a MIDI channel.
+empty MT, new in V06, which moved HT to ZAP up a MIDI channel.
 
 ## MIDI
 

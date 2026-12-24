@@ -1,8 +1,8 @@
 {
-  "version": "V06",
+  "version": "V07",
   "product": "FM-1_8005171",
-  "build_id": "765e1990e911abeedf0e7a8bf3ce895f1a07e640df201c22e16f9e0fd6c79c8b",
+  "build_id": "e6573675e39cc37084ef7cec17c8c400c762fb7cd66236a13dd734c2dc2b4762",
   "file": "SY1.fwsc",
   "bytes": 434740,
-  "sha256": "875b0161480d47a80eb6d8f5cb31dd158cab3dc2c53a5f452bb1f94e5438bb03"
+  "sha256": "328e928cc20c1cc2f0d86eb5e83767ada66dbde6acf26bc50565763b940f982f"
 }

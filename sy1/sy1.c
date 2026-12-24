@@ -2,7 +2,7 @@
 /* SY1: a nine-track analog-style drum machine for the M-VAVE FM-1, its sounds after the Pearl Syncussion SY-1,
  * its sequencer after the TR-8S. See README.md for the panel, voice.h for the sound.
  *
- * Eight tracks (BD SD LT HT CH OH MTL ZAP), each with its own SY-1 patch and its own voice: a track struck
+ * Nine tracks (BD SD LT MT HT CH OH MTL ZAP), each with its own SY-1 patch and its own voice: a track struck
  * again restarts its own voice from where it is, as a real SY-1 channel does, so no track ever cuts another's
  * tail. VOICES can lower how many sound at once (the quietest is faded out for a new hit), in case a real FM-1
  * runs short. The closed hat chokes the open hat.
@@ -37,7 +37,10 @@ static const hb_host_t *H;
 #define NPAT 16u                                /* patterns */
 #define CH   16u                                /* frames a control chunk */
 #define SR   44100u
-#define KEY_TRACK 16u                           /* keys 16..24 (A4..F5): the tracks; 0..15 (F3..G#4): the steps */
+/* the FM-1's 27 keys, 0 (F3) to 26 (G5): the 16 lower (white) ones are the steps, the first nine upper (black) ones
+ * the tracks; the last two, D#5 and F#5, do nothing */
+static const uint8_t STEP_KEY[NS] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static const uint8_t TRACK_KEY[NT] = {1, 3, 5, 8, 10, 13, 15, 17, 20};
 #define T_CH 5u                                 /* the closed hat, which chokes */
 #define T_OH 6u                                 /* the open hat */
 #define VEL_STEP 96u                            /* a step's velocity, and an accented one's */
@@ -570,9 +573,13 @@ static void ui(uint32_t ev, int32_t arg)
 #ifdef SY_STRESS
         ld_keys++; ld_lastkey = id;
 #endif
-        if (id < NS) {                          /* a step of the selected track */
+    {
+        uint32_t s, t;
+        for (s = 0; s < NS && STEP_KEY[s] != id; s++) { }
+        for (t = 0; t < NT && TRACK_KEY[t] != id; t++) { }
+        if (s < NS) {                           /* a step of the selected track */
             pat_t *p = &S.pat[S.cur];
-            uint16_t b = (uint16_t)(1u << id);
+            uint16_t b = (uint16_t)(1u << s);
             if (acc_mode) {
                 if (p->acc[sel] & b) p->acc[sel] &= (uint16_t)~b;
                 else { p->acc[sel] |= b; p->on[sel] |= b; }
@@ -581,14 +588,14 @@ static void ui(uint32_t ev, int32_t arg)
                 if (!(p->on[sel] & b)) p->acc[sel] &= (uint16_t)~b;
             }
             dirty = 1;
-        } else if (id < KEY_TRACK + NT) {       /* a track: select it and strike it */
-            uint32_t t = id - KEY_TRACK;
+        } else if (t < NT) {                    /* a track: select it and strike it */
             sel = (uint8_t)t;
             queue_hit(t, 0, arg > 0 ? (uint32_t)arg : 100u);
             if (rec && playing) record(t);
             dirty = 1;
         }
         break;
+    }
     default: break;
     }
 }
@@ -808,9 +815,9 @@ static void draw(uint32_t full)
         memset(want, 0, sizeof want);
         for (i = 0; i < NS; i++) {
             uint32_t on = i < len ? pt->on[sel] >> i & 1u : 0u;
-            want[HB_LED_KEY(i)] = (uint8_t)(i == s ? (on ? 0u : 2u) : on);
+            want[HB_LED_KEY(STEP_KEY[i])] = (uint8_t)(i == s ? (on ? 0u : 2u) : on);
         }
-        for (t = 0; t < NT; t++) want[HB_LED_KEY(KEY_TRACK + t)] = (uint8_t)(t == sel ? 1u : (fl >> t & 1u) ? 2u : 0u);
+        for (t = 0; t < NT; t++) want[HB_LED_KEY(TRACK_KEY[t])] = (uint8_t)(t == sel ? 1u : (fl >> t & 1u) ? 2u : 0u);
         want[HB_BTN_PLAY] = playing;
         want[HB_BTN_REC] = rec;
         want[HB_BTN_FX] = acc_mode;

@@ -1,186 +1,221 @@
 # SY1 manual
 
-SY1 turns the FM-1 into a drum machine: nine analog-style drums, a 16-step sequencer and 16 patterns. This guide
-is for playing it on the FM-1. To install or update it, use the [install page](https://c0ded00d.github.io/fm1-sy1/).
+SY1 is a drum machine for the FM-1: nine drums, a 16-step sequencer and 16 patterns. To install or update it, use the
+[install page](https://c0ded00d.github.io/fm1-sy1/).
 
-![SY1 on the FM-1's panel, playing pattern 1](docs/panel.png)
+**The whole idea:** pick a drum on the **upper keys**, place its hits on the **lower keys**, and shape its sound with the
+**knobs**.
 
-## Your first beat
+![Upper keys: the nine drums BD, SD, LT, MT, HT, CH, OH, MTL, ZAP. Lower keys: steps 1 to 16](docs/keys.svg)
 
-1. Press **PLAY**. A beat is already in pattern 1. Press **PLAY** again to stop.
-2. Press a **drum key** (the red ones below). You hear that drum, and its row is highlighted on the screen.
-3. Press **step keys** (the white and dark ones) to switch that drum's hits on and off. You can do this while it
-   plays. The keys light up where the drum has a hit.
-4. Turn **PRESETS** to give the drum a different sound.
-5. Press **SAVE** to keep it all. The screen says SAVED.
+1. [The kit](#1-the-kit)
+2. [Make a beat](#2-make-a-beat)
+3. [Shape a drum's sound](#3-shape-a-drums-sound)
+4. [Work with patterns](#4-work-with-patterns)
+5. [Go deeper into the sound](#5-go-deeper-into-the-sound)
+6. [Reference](#6-reference)
 
-![The keys: the first 16 are the steps, the next 9 are the drums BD, SD, LT, MT, HT, CH, OH, MTL and ZAP](docs/keys.svg)
+## 1. The kit
 
-Count every key from the left, black and white. The first 16 (F3 to G#4) are the steps and the next 9 (A4 to F5) are
-the drums. The last two do nothing.
+The kit is nine drums, on the first nine upper keys from the left. Press one to hear it.
 
-## The screen
+| Upper key | On screen | Drum |
+| --- | --- | --- |
+| 1 | **BD** | Bass drum (kick) |
+| 2 | **SD** | Snare drum |
+| 3 | **LT** | Low tom |
+| 4 | **MT** | Mid tom |
+| 5 | **HT** | High tom |
+| 6 | **CH** | Closed hi-hat |
+| 7 | **OH** | Open hi-hat |
+| 8 | **MTL** | Metal: a clangy bell |
+| 9 | **ZAP** | Zap: a falling laser sound |
 
-![The screen, with the snare selected and an accent on step 13](docs/accent.png)
+The last two upper keys do nothing. The closed hat cuts the open hat short, as on a real drum kit.
 
-- **Top line:** the pattern (P01), the tempo, and PLAY, STOP or REC.
-- **Grid:** a row for each drum and a column for each step. Dark is a hit and red is an accented (louder) hit. The
-  selected drum's row is highlighted.
-- **Red mark under the grid:** the step playing now.
-- **Below the grid:** the selected drum, its sound, the knob page (here SOUND) and that page's settings.
+**The drum you pressed last is the selected drum.** Its row is highlighted on the screen, and the lower keys and the knobs
+now work on that drum only.
 
-## The drums
+## 2. Make a beat
 
-| Key | Name | Drum | First sound |
-| --- | --- | --- | --- |
-| A4 | BD | Bass drum | KICK |
-| A#4 | SD | Snare drum | SNARE |
-| B4 | LT | Low tom | TOM |
-| C5 | MT | Mid tom | MID TOM |
-| C#5 | HT | High tom | HI TOM |
-| D5 | CH | Closed hat | HAT |
-| D#5 | OH | Open hat | OPEN HAT |
-| E5 | MTL | Metal | METAL |
-| F5 | ZAP | Zap | ZAP |
+![SY1 playing, with the snare selected](docs/panel.png)
 
-Any drum can have any of the 14 sounds: TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM, UFO, HI TOM,
-OPEN HAT and MID TOM. The closed hat cuts off the open hat, as on a real drum kit.
+1. Press **PLAY**. A beat is already there. PLAY again stops it.
+2. Press an **upper key**, say SD.
+3. Press **lower keys** to add hits. A lit key is a hit; press it again to take the hit away. You can do this while the beat
+   plays.
+4. Pick another drum and do the same.
+5. Press **SAVE** to keep it. Without SAVE, changes are lost when you turn the FM-1 off.
 
-Turning PRESETS replaces the drum's knob settings with the new sound's.
+On the screen, each drum has a row and each step a square. Dark squares are hits, red squares are louder hits, and the red
+mark underneath shows where the beat is.
 
-## The buttons
+**To start with an empty beat,** press **OCT+** to go to pattern 2. Then try this:
+
+| Drum | Lower keys to press |
+| --- | --- |
+| BD | 1, 5, 9, 13 |
+| SD | 5, 13 |
+| CH | 1, 3, 5, 7, 9, 11, 13, 15 |
+
+**To make some hits louder,** press **FX**, then the lower keys you want louder. Press FX again when you are done.
+
+**To play it in live,** press **REC**, then **PLAY**, and play the upper keys. Each hit lands on the nearest step. Press REC
+again to stop recording.
+
+## 3. Shape a drum's sound
+
+![The screen's bottom lines: the drum BD, its sound KICK, and its settings](docs/sound.png)
+
+The bottom of the screen shows the selected drum, its sound and its settings. Here: BD, playing the sound KICK.
+
+**First, pick a starting sound.** Select a drum and turn **PRESETS**. Any drum can use any sound:
+
+| Type | Sounds |
+| --- | --- |
+| Drums | KICK, SNARE, TOM, MID TOM, HI TOM |
+| Hats and metal | HAT, OPEN HAT, METAL |
+| Effects | ZAP, BOING, DROP, LASER, RANDOM, UFO |
+
+Turning PRESETS replaces the changes you made to that drum's sound. Its hits stay.
+
+**Then adjust it** with KNOB1 to KNOB4. For most sounds, these are all you need:
+
+| Knob | Name | Turn it up for |
+| --- | --- | --- |
+| KNOB1 | TUNE | A higher pitch |
+| KNOB2 | DECAY | A longer sound |
+| KNOB3 | WIDTH | A brighter sound |
+| KNOB4 | LEVEL | A louder drum |
+
+If the bottom of the screen looks different, press **EDIT** until it says **SOUND**.
+
+### Try these
+
+| To get | Do this |
+| --- | --- |
+| A deep, long kick | Select BD. TUNE down a little, DECAY up |
+| A short, tight kick | Select BD. DECAY down |
+| A tighter snare | Select SD. DECAY down |
+| A softer hat | Select CH. WIDTH down, LEVEL down |
+| A longer open hat | Select OH. DECAY up |
+| A low, short clank | Select MTL. TUNE down, DECAY down |
+
+## 4. Work with patterns
+
+A pattern is one beat. There are 16; P01 at the top of the screen means you are on the first.
+
+| To | Do this |
+| --- | --- |
+| Go to the next or previous pattern | Press **OCT+** or **OCT-**. While playing, it changes at the end of the bar |
+| Make a variation | Hold **GLO** and press **OCT+**. This copies the beat to the next pattern, **replacing what was there** |
+| Clear one drum's hits | Select it, hold **GLO** and press **ARP** |
+| Silence a drum for now | Select it and press **SEQ**. Press SEQ again to bring it back |
+| Change the tempo | Press **EDIT** until the screen says **SEQ**, then turn **KNOB1** |
+
+All the patterns share the same nine drum sounds, tempo and swing.
+
+## 5. Go deeper into the sound
+
+**EDIT** switches the knobs between four pages. The page's name is on the right of the screen: **SOUND**, **SWEEP**,
+**CMOS**, **SEQ**. The first three change the selected drum.
+
+### SOUND: two more knobs
+
+- **ALGORITHM** picks the MODE, the raw sound the drum is made from:
+
+  | MODE | Raw sound | Good for |
+  | --- | --- | --- |
+  | A | A plain tone | Kicks, toms |
+  | B | A tone bent by another | Zaps, boings |
+  | C | Two clashing tones | Metal, bells |
+  | D | As C, with a falling start | Drops |
+  | E | As B, but buzzier | Lasers |
+  | F | Noise | Snares, hats |
+
+- **SELECT** is FINE, for small tuning changes.
+
+### SWEEP: make the pitch move
+
+![The SWEEP page](docs/sweep.png)
+
+A sweep slides the pitch on each hit. It is what gives a kick its punch.
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| ALGORITHM | SWEEP | Slides DOWN, UP or OFF |
+| KNOB1 | SPEED | How long the slide takes. **Higher is slower** |
+| KNOB2 | RANGE | How far it slides |
+
+The LFO makes the pitch wobble.
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| SELECT | LFO | OFF, SQR (jumps) or TRI (smooth) |
+| KNOB3 | LFO SPD | How fast it wobbles |
+| KNOB4 | LFO DEP | How much it wobbles |
+
+**Try it:** select BD and turn RANGE up for more punch, or down for a plain thud.
+
+### CMOS: make it rougher
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| KNOB1 | CMOS | A harder, richer tone (not in MODE F) |
+| KNOB2 | HOLD | The hit stays loud, then stops short |
+| KNOB3 | OSC2 | The pitch of the second tone (MODEs B to E) |
+| KNOB4 | X-MOD | How much one tone bends the other: rougher, more metallic (MODEs B to E) |
+
+ALGORITHM and SELECT do the same as on the SOUND page.
+
+### SEQ: the beat's settings
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| KNOB1 | TEMPO | 40 to 240 BPM |
+| KNOB2 | SWING | 50 % is straight. Higher has more shuffle |
+| KNOB3 | LENGTH | How many steps before the beat repeats, 1 to 16 |
+| KNOB4 | VOICES | How many drums can sound at once. Leave it at 9 |
+
+ALGORITHM changes the pattern and SELECT the drum.
+
+## 6. Reference
+
+### Every button
 
 | Button | What it does |
 | --- | --- |
 | **PLAY** | Start or stop |
 | **REC** | Live recording on or off |
-| **EDIT** | The next knob page: SOUND, SWEEP, CMOS, SEQ |
-| **FX** | Accent mode on or off: the step keys set accents |
-| **SEQ** | Mute or unmute the selected drum |
-| **SEL** | Select the next drum without playing it |
-| **GLO + SEL** | Select the drum before |
-| **OCT- / OCT+** | The pattern before / after |
-| **GLO + OCT- / OCT+** | Copy this pattern to the one before / after, and go there |
-| **GLO + ARP** | Clear the selected drum's steps in this pattern |
-| **SAVE** | Keep all the sounds, settings and patterns through power-off |
+| **SAVE** | Keep the sounds, settings and all patterns |
+| **EDIT** | Next knob page |
+| **FX** | The lower keys set louder hits, on or off |
+| **SEQ** | Mute the selected drum, on or off |
+| **SEL** | Select the next drum without playing it. GLO + SEL: the one before |
+| **OCT- / OCT+** | Previous or next pattern. With GLO: copy this pattern there |
+| **GLO + ARP** | Clear the selected drum's hits |
 
-For the GLO combinations, hold GLO and press the other button. HOME, ENV and LFO do nothing. The LFO button's light
-flashes on the beat.
+For GLO, hold it and press the other button. HOME, ENV and LFO do nothing; LFO's light blinks on the beat.
 
-## How to
-
-**Record live.** Press REC, then PLAY, and play the drum keys. Each hit goes onto the nearest step. Press REC again to
-keep playing along without recording.
-
-**Add accents.** Press FX, then a step key: the hit turns red and plays louder. Press the step again to remove the
-accent. Press FX again to go back to normal steps.
-
-**Make a variation.** Hold GLO and press OCT+: the pattern is copied to the next one and you move there, so you can
-change it and still have the first. **This replaces what was in that pattern.**
-
-**Change patterns while playing.** Press OCT- or OCT+. The new pattern starts at the next bar; until then the top line
-shows both, such as `P01 > 02`. Patterns 2 to 16 are empty at first.
-
-**Change the tempo.** Press EDIT until the page says SEQ, then turn KNOB1.
-
-**Start a drum again.** Select it, hold GLO and press ARP.
-
-SAVE keeps everything in one go. Changes you have not saved are lost at power-off, and there is no undo.
-
-## The knobs
-
-EDIT steps through four pages. The first three shape the selected drum; the last one is for the sequencer. PRESETS
-always changes the sound.
-
-### SOUND
-
-![The SOUND page](docs/sound.png)
-
-| Knob | Setting | What you hear |
-| --- | --- | --- |
-| ALGORITHM | MODE | The basic type of sound, A to F (below) |
-| SELECT | FINE | Fine tuning, up to half a semitone either way |
-| KNOB1 | TUNE | The pitch, a semitone a click |
-| KNOB2 | DECAY | How long the drum rings |
-| KNOB3 | WIDTH | The brightness: lower is duller |
-| KNOB4 | LEVEL | The drum's volume |
-
-| MODE | Sound | Good for |
-| --- | --- | --- |
-| A | One oscillator, a plain tone | Kicks, toms |
-| B | One oscillator bent by another | Zaps, boings |
-| C | Two oscillators, out of tune with each other | Metal, bells |
-| D | As C, with a pitch drop at the start of the hit | Drops |
-| E | As B, sharper and buzzier | Lasers |
-| F | Noise | Snares, hats |
-
-### SWEEP
-
-![The SWEEP page](docs/sweep.png)
-
-The sweep slides the pitch at each hit. The LFO wobbles it.
-
-| Knob | Setting | What you hear |
-| --- | --- | --- |
-| ALGORITHM | SWEEP | DOWN, OFF or UP |
-| SELECT | LFO | OFF, SQR (jumps between two pitches) or TRI (a smooth wobble) |
-| KNOB1 | SPEED | How long the sweep takes: a **higher number is slower** |
-| KNOB2 | RANGE | How far the pitch slides |
-| KNOB3 | LFO SPD | How fast it wobbles |
-| KNOB4 | LFO DEP | How much it wobbles |
-
-### CMOS
-
-![The CMOS page](docs/cmos.png)
-
-| Knob | Setting | What you hear |
-| --- | --- | --- |
-| ALGORITHM | MODE | As on the SOUND page |
-| SELECT | FINE | As on the SOUND page |
-| KNOB1 | CMOS | A harder, richer tone |
-| KNOB2 | HOLD | The hit stays up, then stops short instead of fading |
-| KNOB3 | OSC2 | The second oscillator's pitch, 24 semitones either way |
-| KNOB4 | X-MOD | How much the first oscillator bends the second: rougher and more metallic |
-
-OSC2 and X-MOD only do something in MODEs B, C, D and E. CMOS does nothing in MODE F.
-
-### SEQ
-
-![The SEQ page](docs/seq.png)
-
-| Knob | Setting | What it does |
-| --- | --- | --- |
-| ALGORITHM | PATTERN | Pattern 1 to 16 |
-| SELECT | | The selected drum |
-| KNOB1 | TEMPO | 40 to 240 BPM |
-| KNOB2 | SWING | 50 % is straight, 75 % the most swing |
-| KNOB3 | LENGTH | 1 to 16 steps |
-| KNOB4 | VOICES | How many drums can sound at once: leave it at 9 unless the sound breaks up |
-
-KEYS on this page shows what the step keys do: STEPS, or ACCENT when FX is on. TEMPO, SWING and LENGTH are shared by
-all the patterns.
-
-## Playing it over MIDI
-
-- **MIDI channel 10** plays the drums from the usual General MIDI drum notes: 36 is the bass drum, 38 the snare, 42 the
-  closed hat, 46 the open hat.
-- **MIDI channels 1 to 9** play drums 1 to 9 as pitched sounds. C4 is the drum's own pitch.
-- **MIDI clock:** SY1 follows another device's clock, start and stop. PLAY then only shows MIDI CLOCK; half a second
-  after the clock goes away, PLAY works again.
-
-Every note and controller number is in the [README](README.md#midi).
-
-## Coming from V05
-
-V06 added the mid tom. A kit saved by V05 loads with all its sounds and patterns, and MT empty. The drums from HT on have
-moved one key to the right and one MIDI channel up, and General MIDI notes 47 and 48 now play MT instead of HT.
-
-## If something seems wrong
+### If something seems wrong
 
 | What happens | Try |
 | --- | --- |
-| A drum is silent in the pattern | If the screen says MUTE, press SEQ. Otherwise check its LEVEL |
-| The step keys turn hits red | Accent mode is on: press FX |
-| Drum keys write hits you did not want | Recording is on: press REC |
-| The beat stopped after OCT+ | You are on an empty pattern: press OCT- |
-| PLAY shows MIDI CLOCK | Another device is sending clock: start it there, or stop its clock |
+| A drum makes no sound in the beat | If the screen says MUTE, press SEQ. Otherwise turn its LEVEL up |
+| The lower keys turn squares red | Louder hits are on: press FX |
+| Upper keys add hits you did not want | Recording is on: press REC |
+| The beat went silent after OCT+ | That pattern is empty: press OCT- |
+| PLAY only shows MIDI CLOCK | Another device is controlling the tempo: start it there, or stop its clock |
+
+### Playing it over MIDI
+
+- **MIDI channel 10** plays the kit from standard drum notes: 36 is the bass drum, 38 the snare, 42 the closed hat, 46 the
+  open hat.
+- **MIDI channels 1 to 9** play drums 1 to 9 at different pitches. C4 is the drum's own pitch.
+- **MIDI clock:** SY1 follows another device's tempo, start and stop.
+
+Every note and controller number is in the [README](README.md#midi).
+
+### Updating from an older version
+
+V07 moved the steps to the lower keys and the drums to the upper keys. Kits saved by V05 and V06 load as they were.
