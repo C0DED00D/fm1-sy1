@@ -22,7 +22,17 @@
  * The VCOs, the noise and the filter run at twice the rate (88.2 kHz) so the sweeps' fast top end aliases
  * less; controls once a 16-frame chunk, ramped across it, read live from the channel's patch (turning a knob
  * changes a ringing hit, as on the hardware). Two voices, one a channel, as the SY-1's: a hit retriggers its
- * channel's voice from where it is. */
+ * channel's voice from where it is.
+ *
+ * SINE, a second kind of voice, switched a track at a time (patch.eng). It is inspired by Subconscious
+ * Communications' BRAP SY1, from what its maker publishes about it (the modes, the filter's slope, the strike tone);
+ * its ranges and times are not published and are set by ear here. Two sine oscillators, each with its own tuning:
+ *
+ *   A  both sines, OSC2 at MOD LEVEL          B  a cycle of one, then a cycle of the other
+ *   C  OSC2 bends OSC1's phase (FM through zero)   D  OSC1 hard-synced to OSC2, MOD LEVEL drives it
+ *   E  the two multiplied, MOD LEVEL drives it     F  noise, a new value at OSC1's rate, OSC2 moving that rate
+ *   -> four low-pass poles (24 dB an octave), the same EG2, HOLD, sweep, LFO and S&H; STRIKE starts a hit far up for
+ *      a few ms; the LFO can move the filter and the volume in place of the pitch */
 #ifndef SY1_H
 #define SY1_H
 
@@ -46,7 +56,7 @@ typedef struct {
     int8_t sw_dir;                              /* -1 down, 0 off, 1 up */
     uint8_t sw_range;                           /* 0..127: 0 .. 4 octaves */
     uint8_t lfo_speed;                          /* 0..127: 0.4 .. 50 Hz */
-    uint8_t lfo_wave;                           /* 0 off, 1 square, 2 triangle */
+    uint8_t lfo_wave;                           /* 0 off, 1 square, 2 triangle; SINE: 3, 4 the same on the filter and VCA */
     uint8_t lfo_depth;                          /* 0..127: 0 .. 1 octave (also the S&H's range) */
     uint8_t sh;                                 /* 1: a random pitch offset each hit */
     uint8_t level;                              /* 0..127 */
@@ -56,6 +66,10 @@ typedef struct {
                                                  * holds the hit, then stops it */
     int8_t o2;                                  /* -24..+24: OSC2's pitch, semitones from where the MODE puts it */
     uint8_t xmod;                               /* 0..127: OSC1 -> OSC2 frequency modulation, added to the MODE's */
+    uint8_t eng;                                /* 0: SY-1, 1: SINE; the next three are SINE's own */
+    uint8_t mtune;                              /* OSC2's note, 12..120 (0: not set yet) */
+    uint8_t mlevel;                             /* 0..127: MOD LEVEL, what it does is the MODE's */
+    uint8_t strike;                             /* 0..127: how far up a hit starts, 0 .. 6 octaves */
 } sy_patch_t;
 
 /* the presets (PRESETS steps through them). KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are each fitted to one recording
@@ -78,8 +92,19 @@ static const sy_patch_t SY_PRESET[] = {
     {"HI TOM",    0,  45,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110,   0,   0,  0,   0},
     {"OPEN HAT",  5,  46,  0,  90, 127,  28,  -1,  44,   0,  0,   0,  0, 100,   0,   0,  0,   0},
     {"MID TOM",   0,  41,  0,  91, 127, 115,  -1,  26,   0,  0,   0,  0, 110,   0,   0,  0,   0},
+    /* SINE's, by ear: the last four are eng, MOD TUNE, MOD LEVEL, STRIKE */
+    {"SUB",       0,  27,  0,  92, 100,  70,  -1,  50,   0,  0,   0,  0, 112,   0,   0,  0,   0, 1,  39,  25,  50},
+    {"PUNCH",     3,  36,  0,  92, 105,  45,  -1,  50,   0,  0,   0,  0,  88,   0,  12,  0,   0, 1,  26,  30,  70},
+    {"GRIT",      5,  58,  0,  98, 118,  30,  -1,  40,   0,  0,   0,  0, 110,   0,  15,  0,   0, 1,  52, 120,  20},
+    {"TICK",      5,  90,  0,  72, 127,   0,   0,   0,   0,  0,   0,  0, 110,   0,   0,  0,   0, 1, 100, 120,   0},
+    {"CLANK",     4,  70,  0,  97, 125,   0,   0,   0,   0,  0,   0,  0,  88,   0,   0,  0,   0, 1,  81,  40,  40},
+    {"BELL",      2,  72,  0, 116, 120,   0,   0,   0,   0,  0,   0,  0,  85,   0,   0,  0,   0, 1,  91,  30,   0},
+    {"BRRP",      1,  38,  0,  95, 110,  80,   1,  30,  85,  3,  70,  0,  92,   0,   0,  0,   0, 1,  62, 110,  30},
+    {"SNARL",     2,  36,  0,  97, 105,  70,  -1,  45,  70,  4,  60,  0, 120,   0,   0,  0,   0, 1,  43,  70,  40},
 };
 #define SY_NPRESET (sizeof SY_PRESET / sizeof SY_PRESET[0])
+
+#include "sine.h"
 
 /* the six modes: OSC1 / OSC2 / noise levels (Q7), OSC1 -> OSC2 FM (Q7), EG2 -> pitch (Q16 octaves at the
  * hit), each VCO's offset from TUNE (cents), OSC2's rising share (Q16: 32768 a triangle, less towards a saw),
@@ -132,6 +157,11 @@ typedef struct {
     int32_t tol_rise1, tol_rise2;
     uint32_t age;
     uint8_t fade;                               /* cut short (a choke, or a voice taken): fading out over ~4 ms */
+    /* SINE's own */
+    uint8_t strike;                             /* chunks of the strike tone left */
+    uint8_t second;                             /* MODE B: OSC2's cycle is playing */
+    uint8_t eng;                                /* what the filter's state belongs to */
+    int32_t y3, y4, nz;                         /* two more poles; MODE F's held value */
 } sy_voice_t;
 static sy_voice_t SYV[SY_NV];
 
@@ -182,6 +212,15 @@ static inline __attribute__((always_inline)) int32_t sy_tri(uint32_t ph, uint32_
     return v > 32767 ? 32767 : v < -32767 ? -32767 : v;
 }
 
+/* a sine from a 32-bit phase */
+static inline __attribute__((always_inline)) int32_t sy_sin(uint32_t ph)
+{
+    uint32_t i = ph >> 23;
+    int32_t a = SY_SINE[i];
+    return a + (((SY_SINE[i + 1u] - a) * (int32_t)((ph >> 8) & 0x7FFFu)) >> 15);
+}
+#define SY_STRIKE 12                            /* the strike tone: 12 chunks, 4.4 ms */
+
 /* the CMOS inverter stage after each triangle core: gain g (Q8), then the inverters' rounded clipping. At x1 it
  * leaves the triangle as it is; turned up, the triangle flattens into a rounded square and gains overtones */
 static inline __attribute__((always_inline)) int32_t sy_cmos(int32_t x, int32_t g)
@@ -219,7 +258,7 @@ static SY_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint
     sy_voice_t *v = &SYV[k < SY_NV ? k : 0];
     if (!v->on) {                               /* else: on from where it is, no click */
         uint32_t i;
-        v->a = 0; v->y1 = v->y2 = 0; v->inc1 = v->inc2 = 0;
+        v->a = 0; v->y1 = v->y2 = v->y3 = v->y4 = 0; v->inc1 = v->inc2 = 0;
         for (i = 0; i < 7u; i++) v->z[i] = 0;
     }
     v->q = q;
@@ -229,6 +268,7 @@ static SY_AUDIO void sy_hit(uint32_t k, const sy_patch_t *q, int32_t semis, uint
     v->gain = (int32_t)(vel > 127u ? 127u : vel) * 258;
     v->age = age;
     v->fade = 0;
+    v->strike = SY_STRIKE;
     v->on = 1;
 }
 
@@ -247,6 +287,78 @@ static int sy_on(void)
     return 0;
 }
 
+/* n frames of a SINE voice's oscillators and filter, into out; its controls are worked out in sy_chunk() */
+static SY_AUDIO void sy_sines(sy_voice_t *v, const sy_patch_t *q, int32_t *out, uint32_t n, int32_t cv, int32_t cut, int32_t da)
+{
+    uint32_t i, j, k2, mode = q->mode < 6u ? q->mode : 0, i1 = v->inc1, i2 = v->inc2, i1n, i2n, sync = 0;
+    int32_t di1, di2, g, ml = q->mlevel, drive = 256 + ml * 14;   /* x1 .. x8, Q8 */
+    int32_t cv2 = cv + ((int32_t)q->mtune - (int32_t)q->note) * SY_OCT / 12 + v->tol_c2 / 4;
+    i1n = mode == 5u ? sy_pow2(SY_INC0 + cv + 5 * SY_OCT) : sy_inc(cv);   /* F: OSC1 x 32 clocks the noise */
+    i2n = sy_inc(cv2);
+    if (!i1) { i1 = i1n; i2 = i2n; }
+    di1 = ((int32_t)(i1n >> 4) - (int32_t)(i1 >> 4)) / (int32_t)(n * SY_OS);
+    di2 = ((int32_t)(i2n >> 4) - (int32_t)(i2 >> 4)) / (int32_t)(n * SY_OS);
+    if (mode == 3u) sync = sy_pow2(cv - cv2);   /* OSC1's step against OSC2's, Q16 */
+    g = sy_pole(cut);
+    for (i = 0; i < n; i++) {
+        int32_t s;
+        for (j = 0; j < SY_OS; j++) {
+            int32_t x = 0;
+            switch (mode) {
+            case 0:                             /* A: both */
+                x = ((sy_sin(v->ph1) + ((sy_sin(v->ph2) * ml) >> 7)) * 5) >> 3;
+                v->ph1 += i1; v->ph2 += i2;
+                break;
+            case 1: {                           /* B: cycle about, OSC2's at MOD LEVEL */
+                uint32_t st = v->second ? i2 : i1, ph = v->ph1;
+                x = sy_sin(ph);
+                if (v->second) x = (x * ml) >> 7;
+                v->ph1 = ph + st;
+                if (v->ph1 < ph) v->second ^= 1u;
+                break;
+            }
+            case 2:                             /* C: FM through zero, up to a cycle and a half either way */
+                x = sy_sin(v->ph1 + (uint32_t)((sy_sin(v->ph2) * ml) * 3) * 512u);
+                v->ph1 += i1; v->ph2 += i2;
+                break;
+            case 3: {                           /* D: hard sync: OSC1 starts again with each cycle of OSC2 */
+                uint32_t ph = v->ph2;
+                x = sy_cmos(sy_sin(v->ph1), drive);
+                v->ph1 += i1; v->ph2 = ph + i2;
+                if (v->ph2 < ph) v->ph1 = (uint32_t)(((uint64_t)v->ph2 * sync) >> 16);
+                break;
+            }
+            case 4:                             /* E: multiplied */
+                x = sy_cmos((sy_sin(v->ph1) * sy_sin(v->ph2)) >> 15, drive);
+                v->ph1 += i1; v->ph2 += i2;
+                break;
+            default: {                          /* F: held noise, its clock moved by OSC2 */
+                uint32_t ph = v->ph1;
+                int32_t m = sy_sin(v->ph2) >> 1;
+                v->ph1 = ph + (uint32_t)((int64_t)i1 + (((int64_t)i1 * m) >> 15));
+                v->ph2 += i2;
+                if (v->ph1 < ph) v->nz = (int32_t)sy_rand(&v->rnd) >> 16;
+                x = (v->nz * ml) >> 7;
+                break;
+            }
+            }
+            i1 += (uint32_t)(di1 * 16);
+            i2 += (uint32_t)(di2 * 16);
+            x = x > 32767 ? 32767 : x < -32767 ? -32767 : x;
+            v->y1 += (g * (x - v->y1)) >> 15;
+            v->y2 += (g * (v->y1 - v->y2)) >> 15;
+            v->y3 += (g * (v->y2 - v->y3)) >> 15;
+            v->y4 += (g * (v->y3 - v->y4)) >> 15;
+            for (k2 = 6; k2; k2--) v->z[k2] = v->z[k2 - 1];
+            v->z[0] = v->y4;
+        }
+        s = (9 * (v->z[2] + v->z[4]) + 16 * v->z[3] - v->z[0] - v->z[6]) >> 5;
+        out[i] += (s * v->a) >> 15;
+        v->a += da;
+    }
+    v->inc1 = i1n; v->inc2 = i2n;
+}
+
 /* n frames (a chunk, 16) of every voice, added into out (mono) */
 static SY_AUDIO void sy_chunk(int32_t *out, uint32_t n)
 {
@@ -255,10 +367,13 @@ static SY_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         sy_voice_t *v = &SYV[k];
         const sy_patch_t *q;
         const sy_mode_t *m;
-        int32_t env, cv, mod, cut, g1, g2, a1, da, di1, di2, fm, note, r1r, r2r, cg;
+        int32_t env, cv, mod, cut, g1, g2, a1, trem = 32767, lcut = 0, da, di1, di2, fm, note, r1r, r2r, cg;
         uint32_t i1, i2, r1, kup1, kdn1, r2, kup2, kdn2, i1n, i2n, k2;
         if (!v->on) continue;
         q = v->q;
+        if (v->eng != q->eng) {                 /* switched while it rings: start its oscillators' steps afresh */
+            v->eng = q->eng; v->inc1 = v->inc2 = 0; v->y3 = v->y4 = v->y2;
+        }
         m = &SY_MODE[q->mode < 6u ? q->mode : 0];
         note = (int32_t)q->note + v->semis;
         note = note < 0 ? 0 : note > 127 ? 127 : note;
@@ -280,24 +395,31 @@ static SY_AUDIO void sy_chunk(int32_t *out, uint32_t n)
         if (q->lfo_wave) {
             int32_t l, depth = (int32_t)q->lfo_depth * (SY_OCT / 127);
             v->lfo += sy_pow2(SY_LFO_0 + (int32_t)(q->lfo_speed * (uint32_t)SY_LFO_K / 127u)) * (n / 16u);
-            if (q->lfo_wave == 1u) l = (int32_t)v->lfo < 0 ? -32767 : 32767;
+            if (q->lfo_wave & 1u) l = (int32_t)v->lfo < 0 ? -32767 : 32767;
             else { uint32_t t = v->lfo >> 16; l = t < 32768u ? (int32_t)t * 2 - 32767 : 32767 - ((int32_t)t - 32768) * 2; }
-            mod += (int32_t)(((int64_t)depth * l) >> 15);
+            if (q->eng && q->lfo_wave > 2u) {   /* SINE: on the filter (3 octaves) and the volume */
+                lcut = (int32_t)(((int64_t)depth * 3 * l) >> 15);
+                trem = 32767 - ((int32_t)q->lfo_depth * (32767 - l) >> 8);
+            } else mod += (int32_t)(((int64_t)depth * l) >> 15);
         }
         mod += v->sh;
-        mod += (int32_t)(((int64_t)m->egp * env) >> 15);
+        if (!q->eng) mod += (int32_t)(((int64_t)m->egp * env) >> 15);
         {                                       /* the drift: a slow random walk of a few cents */
             int32_t r = (int32_t)sy_rand(&v->rnd) >> 20;
             v->drift += r - (v->drift >> 9);
             v->drift = v->drift > 60000 ? 60000 : v->drift < -60000 ? -60000 : v->drift;
         }
         cv = note * SY_OCT / 12 + (int32_t)q->fine * (SY_OCT / 1200) + v->tol_cv + (v->drift >> 6) + mod;
+        if (q->eng && v->strike) {              /* the strike tone falls to the pitch in a few ms */
+            cv += (int32_t)q->strike * (6 * SY_OCT / 127) / SY_STRIKE * v->strike;
+            v->strike--;
+        }
         i1n = sy_inc(cv + m->c1 * (SY_OCT / 1200));
         i2n = sy_inc(cv + (m->c2 * (SY_OCT / 1200)) + (int32_t)q->o2 * SY_OCT / 12 + v->tol_c2);
-        if (!v->inc1) { v->inc1 = i1n; v->inc2 = i2n; }   /* a voice from silence: no glide in */
+        if (!v->inc1 && !q->eng) { v->inc1 = i1n; v->inc2 = i2n; }   /* a voice from silence: no glide in */
         /* WIDTH: up to 8.2 octaves over 80 Hz at the hit, half of it as the hit dies away */
         cut = SY_FC_MIN + (int32_t)(((int64_t)q->width * (41 * SY_OCT / 5 / 127)
-                                     * (16384 + ((int64_t)env >> 1))) >> 15) + m->cut;
+                                     * (16384 + ((int64_t)env >> 1))) >> 15) + (q->eng ? SY_OCT + lcut : m->cut);   /* (four poles: an octave up) */
         g1 = sy_pole(cut);
         g2 = sy_pole(cut + SY_SPREAD + v->tol_spread);
         {   /* HOLD: the VCA's transistors pass nothing below a threshold, so EG2 holds the hit, then it stops */
@@ -305,8 +427,16 @@ static SY_AUDIO void sy_chunk(int32_t *out, uint32_t n)
             if (th) e = env > th ? (int32_t)(((int64_t)(env - th) * (int32_t)(1073741824 / (32768 - th))) >> 15) : 0;
             a1 = (int32_t)(((int64_t)e * (v->gain * (int32_t)q->level / 127)) >> 15);
         }
+        if (q->eng) a1 = (int32_t)(((int64_t)a1 * trem) >> 15);
         if (v->e2 >= (uint32_t)(15 * SY_OCT)) a1 = 0;   /* -90 dB: done after this chunk */
         if (v->fade) { a1 = v->a >> 1; if (a1 < 32) a1 = 0; }   /* -6 dB a chunk: gone in ~4 ms, no click */
+
+        if (q->eng) {
+            sy_sines(v, q, out, n, cv, cut, (a1 - v->a) / (int32_t)n);
+            v->a = a1;
+            if (!a1) v->on = 0;
+            continue;
+        }
 
         /* across the chunk: the steps and the gain glide from where they were */
         di1 = ((int32_t)(i1n >> 4) - (int32_t)(v->inc1 >> 4)) / (int32_t)(n * SY_OS);   /* (>> 4: no overflow) */

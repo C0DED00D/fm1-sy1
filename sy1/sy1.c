@@ -53,7 +53,7 @@ static const uint8_t GM[NT][3] = {{35, 36, 0}, {38, 40, 0}, {41, 43, 45}, {47, 4
 
 /* ---- the kit, the patterns, and what is saved */
 #define STORE_MAGIC 0x314B5953u                 /* "SYK1" */
-#define STORE_VERSION 2u
+#define STORE_VERSION 3u
 typedef struct { uint16_t on[NT], acc[NT]; } pat_t;
 typedef struct {
     uint32_t magic, version;
@@ -65,11 +65,26 @@ typedef struct {
 } store_t;
 static store_t S;
 
+/* a track's sound as V05 to V07 saved it: before SINE */
+typedef struct {
+    char name[10];
+    uint8_t mode, note; int8_t fine; uint8_t decay, width, sw_speed; int8_t sw_dir;
+    uint8_t sw_range, lfo_speed, lfo_wave, lfo_depth, sh, level, cmos, hold; int8_t o2; uint8_t xmod;
+} patch_old_t;
+typedef struct {                                /* what V06 and V07 saved (read once, by store_from_v2()) */
+    uint32_t magic, version;
+    patch_old_t p[NT];
+    uint8_t preset[NT];
+    uint8_t tempo, swing, len, voices, cur, pad;
+    uint16_t mute;
+    pat_t pat[NPAT];
+} store2_t;
+
 /* what V05 saved: eight tracks, no MT (read once, by store_from_v1()) */
 #define NT1 8u
 typedef struct {
     uint32_t magic, version;
-    sy_patch_t p[NT1];
+    patch_old_t p[NT1];
     uint8_t preset[NT1];
     uint8_t tempo, swing, len, voices, mute, cur, pad[2];
     struct { uint16_t on[NT1], acc[NT1]; } pat[NPAT];
@@ -325,8 +340,16 @@ static SY_AUDIO void render(int32_t *out, uint32_t n)
 
 /* ================================================================ MIDI */
 
+/* SY-1 or SINE. The knobs they share stay as they are; SINE's own get a start the first time */
+static void set_engine(sy_patch_t *p, uint32_t sine)
+{
+    if (sine && !p->mtune) { p->mtune = (uint8_t)(p->note + 7u); p->mlevel = 64; p->strike = 30; }
+    if (!sine && p->lfo_wave > 2u) p->lfo_wave -= 2u;
+    p->eng = (uint8_t)sine;
+}
+
 /* the controllers (on MIDI channels 1..9, for that track): 0..127 each, as the knobs */
-enum { CC_LEVEL = 7, CC_CMOS = 14, CC_HOLD, CC_OSC2, CC_XMOD, CC_MODE = 20, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH,
+enum { CC_LEVEL = 7, CC_SINE = 12, CC_STRIKE, CC_CMOS, CC_HOLD, CC_OSC2, CC_XMOD, CC_MTUNE, CC_MLEVEL, CC_MODE, CC_TUNE, CC_FINE, CC_DECAY, CC_WIDTH,
        CC_SPEED, CC_DIR, CC_RANGE, CC_LFO_SPEED, CC_LFO_WAVE, CC_LFO_DEPTH, CC_SH };
 
 /* a note's track: MIDI channel 10 by the General MIDI drum map, channels 1..9 a track each, chromatically
@@ -357,7 +380,11 @@ static void set_cc(sy_patch_t *p, uint32_t num, uint32_t v)
     case CC_DIR: p->sw_dir = (int8_t)(v < 43u ? -1 : v < 85u ? 0 : 1); break;
     case CC_RANGE: p->sw_range = (uint8_t)v; break;
     case CC_LFO_SPEED: p->lfo_speed = (uint8_t)v; break;
-    case CC_LFO_WAVE: p->lfo_wave = (uint8_t)(v < 43u ? 0 : v < 85u ? 1 : 2); break;
+    case CC_LFO_WAVE: p->lfo_wave = (uint8_t)(p->eng ? v * 5u / 128u : v < 43u ? 0 : v < 85u ? 1 : 2); break;
+    case CC_SINE: set_engine(p, v >= 64u); break;
+    case CC_STRIKE: p->strike = (uint8_t)v; break;
+    case CC_MTUNE: p->mtune = (uint8_t)(12u + v * 108u / 127u); break;
+    case CC_MLEVEL: p->mlevel = (uint8_t)v; break;
     case CC_LFO_DEPTH: p->lfo_depth = (uint8_t)v; break;
     case CC_SH: p->sh = v >= 64u; break;
     case CC_CMOS: p->cmos = (uint8_t)v; break;
@@ -500,6 +527,13 @@ static void encoder(uint32_t id, int32_t d)
         dirty = 1;
         return;
     }
+    if (page == 2u && p->eng) switch (id) {     /* SINE's MOD page */
+    case HB_ENC_KNOB1: p->mtune = (uint8_t)clampi(p->mtune + d, 12, 120); dirty = 1; return;
+    case HB_ENC_KNOB2: p->mlevel = (uint8_t)clampi(p->mlevel + step, 0, 127); dirty = 1; return;
+    case HB_ENC_KNOB3: p->strike = (uint8_t)clampi(p->strike + step, 0, 127); dirty = 1; return;
+    case HB_ENC_KNOB4: p->hold = (uint8_t)clampi(p->hold + step, 0, 127); dirty = 1; return;
+    default: break;
+    }
     switch (id) {
     case HB_ENC_ALGORITHM:
         if (page != 1u) p->mode = (uint8_t)clampi(p->mode + d, 0, 5);
@@ -507,7 +541,7 @@ static void encoder(uint32_t id, int32_t d)
         break;
     case HB_ENC_SELECT:
         if (page != 1u) p->fine = (int8_t)clampi(p->fine + d, -50, 50);
-        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + d, 0, 2);
+        else p->lfo_wave = (uint8_t)clampi(p->lfo_wave + d, 0, p->eng ? 4 : 2);
         break;
     case HB_ENC_KNOB1:
         if (!page) p->note = (uint8_t)clampi(p->note + d, 24, 96);   /* a semitone a click */
@@ -562,6 +596,11 @@ static void button(uint32_t id, uint32_t down)
     case HB_BTN_REC: rec ^= 1u; break;
     case HB_BTN_SEL: sel = (uint8_t)((sel + (func ? NT - 1u : 1u)) % NT); break;
     case HB_BTN_EDIT: if (mix) mix = 0; else page = (uint8_t)((page + 1u) % NPAGE); break;
+    case HB_BTN_HOME:                           /* the selected track: SY-1 or SINE */
+        set_engine(&S.p[sel], !S.p[sel].eng);
+        show_msg(S.p[sel].eng ? "SINE" : "SY-1");
+        if (!playing) queue_hit(sel, 0, 100u);
+        break;
     case HB_BTN_ENV: mix ^= 1u; break;          /* the volumes, and back */
     case HB_BTN_FX: acc_mode ^= 1u; break;      /* step keys set accents */
     case HB_BTN_SEQ: S.mute ^= (uint16_t)(1u << sel); break;   /* mute the selected track */
@@ -733,15 +772,16 @@ static void draw_pairs(uint32_t i, const char *a, const char *va, const char *b,
 static void draw_track_line(uint32_t full)
 {
     static const char *const PAGE[NPAGE] = {"SOUND", "SWEEP", "CMOS", "SEQ"};
-    const char *nm = SY_PRESET[S.preset[sel] % SY_NPRESET].name, *pg = mix ? "MIX" : PAGE[page];
+    const char *nm = SY_PRESET[S.preset[sel] % SY_NPRESET].name, *pg = mix ? "MIX" : page == 2u && S.p[sel].eng ? "MOD" : PAGE[page];
     char t[48], *q = put(t, TNAME[sel]);
-    *q++ = '|'; q = put(q, nm); *q++ = '|'; q = put(q, pg); *q++ = (char)('0' + (S.mute >> sel & 1u)); *q = 0;
+    *q++ = '|'; q = put(q, nm); *q++ = '|'; q = put(q, pg); *q++ = (char)('0' + (S.mute >> sel & 1u) + 2 * S.p[sel].eng); *q = 0;
     if (!full && same(t, info_shown[0])) return;
     put(info_shown[0], t);
     H->cv_begin(240, 16, C_BG);
     H->cv_text(6, 0, 0, TNAME[sel], C_HEAD);
     H->cv_text(46, 0, 0, nm, C_INK);
     if (S.mute >> sel & 1u) H->cv_text(136, 0, 0, "MUTE", C_ACT);
+    else if (S.p[sel].eng) H->cv_text(136, 0, 0, "SINE", C_HEAD);
     H->cv_rect(176, 0, 64, 16, C_DIM);
     H->cv_text(234 - H->text_w(0, pg), 0, 0, pg, 0xFFFFu);
     H->cv_blit(0, Y_INFO);
@@ -751,7 +791,7 @@ static void draw(uint32_t full)
 {
     const sy_patch_t *p = &S.p[sel];
     static const char *const DIR[3] = {"DOWN", "OFF", "UP"};
-    static const char *const WAVE[3] = {"OFF", "SQR", "TRI"};
+    static const char *const WAVE[5] = {"OFF", "SQR", "TRI", "SQR FLT", "TRI FLT"};
     char v1[16], v2[16], *q;
     uint32_t now = H->ms(), t, fl = 0;
     static uint8_t mix_shown;
@@ -833,7 +873,7 @@ static void draw(uint32_t full)
             put_num(v1, S.len, 0); put_num(v2, S.voices, 0);
             draw_pairs(3, "LENGTH", v1, "VOICES", v2, full);
         } else if (page == 1u) {
-            draw_pairs(1, "SWEEP", DIR[p->sw_dir + 1], "LFO", WAVE[p->lfo_wave < 3u ? p->lfo_wave : 0], full);
+            draw_pairs(1, "SWEEP", DIR[p->sw_dir + 1], "LFO", WAVE[p->lfo_wave < 5u ? p->lfo_wave : 0], full);
             put_num(v1, p->sw_speed, 0); put_num(v2, p->sw_range, 0);
             draw_pairs(2, "SPEED", v1, "RANGE", v2, full);
             put_num(v1, p->lfo_speed, 0); put_num(v2, p->lfo_depth, 0);
@@ -847,6 +887,11 @@ static void draw(uint32_t full)
                 draw_pairs(2, "TUNE", v1, "DECAY", v2, full);
                 put_num(v1, p->width, 0); put_num(v2, p->level, 0);
                 draw_pairs(3, "WIDTH", v1, "LEVEL", v2, full);
+            } else if (p->eng) {
+                put_note(v1, p->mtune); put_num(v2, p->mlevel, 0);
+                draw_pairs(2, "MOD TUN", v1, "MOD LVL", v2, full);
+                put_num(v1, p->strike, 0); put_num(v2, p->hold, 0);
+                draw_pairs(3, "STRIKE", v1, "HOLD", v2, full);
             } else {
                 put_num(v1, p->cmos, 0); put_num(v2, p->hold, 0);
                 draw_pairs(2, "CMOS", v1, "HOLD", v2, full);
@@ -876,6 +921,7 @@ static void draw(uint32_t full)
         want[HB_BTN_SEQ] = (uint8_t)(S.mute >> sel & 1u);
         want[HB_BTN_EDIT] = page != 0u && !mix;
         want[HB_BTN_ENV] = mix;
+        want[HB_BTN_HOME] = S.p[sel].eng;
         want[HB_BTN_LFO] = (uint8_t)(playing && s < NS && (s & 3u) == 0u);   /* the beat */
         for (i = 0; i < HB_LED_KEY(27); i++) {
             if (led_init && want[i] == led_shown[i]) continue;
@@ -888,6 +934,25 @@ static void draw(uint32_t full)
 
 /* ================================================================ start and stop */
 
+static void patch_from_old(sy_patch_t *p, const patch_old_t *o)
+{
+    memset(p, 0, sizeof *p);
+    memcpy(p, o, sizeof *o);                    /* (the new fields follow the old ones, all of them bytes) */
+}
+
+/* a kit saved by V06 or V07; 0: done */
+static int store_from_v2(void)
+{
+    static store2_t o;
+    uint32_t t;
+    if (H->bank_load(&o, sizeof o) != 0 || o.magic != STORE_MAGIC || o.version != 2u) return -1;
+    for (t = 0; t < NT; t++) patch_from_old(&S.p[t], &o.p[t]);
+    memcpy(S.preset, o.preset, sizeof S.preset);
+    memcpy(S.pat, o.pat, sizeof S.pat);
+    S.tempo = o.tempo; S.swing = o.swing; S.len = o.len; S.voices = o.voices; S.cur = o.cur; S.mute = o.mute;
+    return 0;
+}
+
 /* a kit saved by V05: its eight tracks round a new MT (MID TOM, no steps yet); 0: done */
 static int store_from_v1(void)
 {
@@ -898,7 +963,7 @@ static int store_from_v1(void)
     memset(S.pat, 0, sizeof S.pat);
     for (t = 0; t < NT1; t++) {
         n = t < T_MT ? t : t + 1u;
-        S.p[n] = o.p[t];
+        patch_from_old(&S.p[n], &o.p[t]);
         S.preset[n] = o.preset[t];
         if (o.mute >> t & 1u) S.mute |= (uint16_t)(1u << n);
         for (k = 0; k < NPAT; k++) { S.pat[k].on[n] = o.pat[k].on[t]; S.pat[k].acc[n] = o.pat[k].acc[t]; }
@@ -913,13 +978,16 @@ static int init(const hb_host_t *h)
     uint32_t t;
     H = h;
     if (H->bank_load(&S, sizeof S) != 0 || S.magic != STORE_MAGIC || S.version != STORE_VERSION) {
-        if (store_from_v1() != 0) kit_defaults();
+        if (store_from_v2() != 0 && store_from_v1() != 0) kit_defaults();
     }
     for (t = 0; t < NT; t++) {                  /* (a damaged record: back into range) */
         sy_patch_t *p = &S.p[t];
         if (p->mode > 5u) p->mode = 0;
         if (p->sw_dir < -1 || p->sw_dir > 1) p->sw_dir = 0;
-        if (p->lfo_wave > 2u) p->lfo_wave = 0;
+        if (p->eng > 1u) p->eng = 0;
+        if (p->lfo_wave > (p->eng ? 4u : 2u)) p->lfo_wave = 0;
+        if (p->mtune && (p->mtune < 12u || p->mtune > 120u)) p->mtune = 60;
+        if (p->eng && !p->mtune) p->mtune = p->note;
         if (p->note < 24u || p->note > 96u) p->note = 60;
         if (p->fine < -50 || p->fine > 50) p->fine = 0;
         if (p->o2 < -24 || p->o2 > 24) p->o2 = 0;

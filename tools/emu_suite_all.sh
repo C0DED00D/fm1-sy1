@@ -14,7 +14,7 @@ export FM1_OPEN=${FM1_OPEN:-$PROJ/third_party/fm1_open}
     || { tail -30 "$PROJ/out/trace/build.log"; exit 1; }
 export SY1_TRACE_FWSC=$SRC/fw/build/SY1.fwsc SY1_TRACE_SYMS=$SRC/fw/build/sdk.syms
 export SY1_SUITE_OUT=$PROJ/out/suite PROJ
-[ $# -gt 0 ] || set -- soak worst sequencer midi pages save save_playing presets tracks mix
+[ $# -gt 0 ] || set -- soak worst_sine worst sequencer midi pages save save_playing presets tracks mix sine
 rc=0
 printf '%s\n' "$@" | xargs -P "${JOBS:-8}" -I{} bash -c '
     log=$SY1_SUITE_OUT/log_{}.txt; t=$SECONDS

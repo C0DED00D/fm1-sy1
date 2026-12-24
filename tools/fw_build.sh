@@ -14,7 +14,7 @@ TC=${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}/pi32v2/bin
 rm -rf "$BUILD/obj"; mkdir -p "$BUILD/obj" "$BUILD/generated"
 # SY1's instrument (sy1/), next to the host for the build
 mkdir -p "$APP/sy1"
-cp "$PROJ/sy1/sy1.c" "$PROJ/sy1/voice.h" "$APP/sy1/"
+cp "$PROJ/sy1/sy1.c" "$PROJ/sy1/"*.h "$APP/sy1/"
 FW_NO_LTO="${FW_NO_LTO:-} sy1_host.c sy1.c"
 cd "$BUILD"
 FLAGS=(${FW_CFLAGS:-} -target pi32v2 -integrated-as -mcpu=r3 -mfprev1 -Wuninitialized -Wno-invalid-noreturn -fno-common -flto

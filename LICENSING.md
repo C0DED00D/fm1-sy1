@@ -15,5 +15,5 @@ SY1 is free software under the GNU General Public License, version 3 only (`GPL-
 The firmware links with fm1_open's binary SDK, which is not in this repository and keeps its own terms. The built
 package, `docs/SY1.fwsc`, contains the parts of it that the FM-1 needs.
 
-"M-VAVE" and "FM-1" are names of M-VAVE; "Syncussion" and "SY-1" are Pearl's. SY1 is not made or endorsed by
-either.
+"M-VAVE" and "FM-1" are names of M-VAVE; "Syncussion" and "SY-1" are Pearl's; "BRAP SY1" is Subconscious
+Communications'. SY1 is not made or endorsed by any of them.

@@ -53,11 +53,11 @@ class State:
         self.rd = rd
         s = rd('S')
         self.store = s
-        self.patches = [s[8 + 27 * t: 8 + 27 * (t + 1)] for t in range(NT)]
-        self.preset = list(s[251:260])
-        self.tempo, self.swing, self.len, self.voices, self.cur = s[260:265]
-        self.mute = struct.unpack_from('<H', s, 266)[0]
-        self.pat = [[struct.unpack_from('<9H9H', s, 268 + 36 * p)] for p in range(16)]
+        self.patches = [s[8 + 31 * t: 8 + 31 * (t + 1)] for t in range(NT)]
+        self.preset = list(s[287:296])
+        self.tempo, self.swing, self.len, self.voices, self.cur = s[296:301]
+        self.mute = struct.unpack_from('<H', s, 302)[0]
+        self.pat = [[struct.unpack_from('<9H9H', s, 304 + 36 * p)] for p in range(16)]
         self.on = lambda p, t: self.pat[p][0][t]
         self.acc = lambda p, t: self.pat[p][0][NT + t]
         n = struct.unpack('<I', rd('sy_trace_n'))[0]
@@ -71,13 +71,14 @@ class State:
             self.trace.append(dict(frame=f, t=w & 0xFF, vel=(w >> 8) & 0xFF, semis=semis - 256 if semis > 127 else semis, src=w >> 24))
         self.load_max = struct.unpack('<I', rd('sy_load_max'))[0] / 10
         syv = rd('SYV')
-        self.voice_on = [syv[124 * k] for k in range(NT)]
-        self.voice_a = [struct.unpack_from('<i', syv, 124 * k + 60)[0] for k in range(NT)]
+        vs = len(syv) // NT                     # a voice's size
+        self.voice_on = [syv[vs * k] for k in range(NT)]
+        self.voice_a = [struct.unpack_from('<i', syv, vs * k + 60)[0] for k in range(NT)]
         self.playing = rd('playing')[0]; self.ext = rd('ext_clock')[0]
         self.sel = rd('sel')[0]; self.page = [v for k, v in SYMS.items()]  # (unused)
         self.patch = lambda t: dict(zip(['mode', 'note', 'fine', 'decay', 'width', 'sw_speed', 'sw_dir', 'sw_range', 'lfo_speed',
-                                         'lfo_wave', 'lfo_depth', 'sh', 'level', 'cmos', 'hold', 'o2', 'xmod'],
-                                        struct.unpack('<BBbBBBbBBBBBBBBbB', self.patches[t][10:27])))
+                                         'lfo_wave', 'lfo_depth', 'sh', 'level', 'cmos', 'hold', 'o2', 'xmod', 'eng', 'mtune', 'mlevel', 'strike'],
+                                        struct.unpack('<BBbBBBbBBBBBBBBbBBBBB', self.patches[t][10:31])))
         self.pname = lambda t: self.patches[t][:10].split(b'\0')[0].decode()
     def strikes(self, t=None, src=None):
         return [x for x in self.trace if (t is None or x['t'] == t) and (src is None or x['src'] == src)]
@@ -146,14 +147,14 @@ def sc_pages():
         run('page%d' % (pg + 1), s, t + 400).lcd(os.path.join(HERE, 'shots', 'page%d.png' % (pg + 1)))
 
 def sc_presets():
-    """PRESETS steps a sound into the selected track and plays it (stopped); all 14 and round"""
+    """PRESETS steps a sound into the selected track and plays it (stopped); all 22 and round"""
     s = Script(); t = 1600
     s.key(t, 24); t += 300                  # ZAP selected (preset 2)
-    for i in range(14): s.enc(t, 6, 1); t += 400
+    for i in range(22): s.enc(t, 6, 1); t += 400
     st = run('presets', s, t + 1000)
     tr = st.strikes(8)
-    check(len(tr) == 15, f'14 PRESETS clicks: 14 sounds heard on ZAP, plus the key ({len(tr)})')
-    check(st.preset[8] == 2 and st.pname(8) == 'ZAP', f'14 clicks: round to ZAP again ({st.preset[8]} {st.pname(8)})')
+    check(len(tr) == 23, f'22 PRESETS clicks: 22 sounds heard on ZAP, plus the key ({len(tr)})')
+    check(st.preset[8] == 2 and st.pname(8) == 'ZAP', f'22 clicks: round to ZAP again ({st.preset[8]} {st.pname(8)})')
     check(st.preset[:8] == [1, 8, 0, 13, 11, 7, 12, 4], 'the other tracks keep their sounds')
 
 def sc_sequencer():
@@ -243,7 +244,7 @@ def sc_save():
     if os.path.exists(fl): os.remove(fl)
     s = Script(); t = 1600
     s.key(t, 20); t += 200                    # HT
-    s.enc(t, 6, 4); t += 300                  # its sound: 4 presets on (HI TOM 11 -> 12, 13, 0, 1 = KICK)
+    s.enc(t, 6, 12); t += 600                  # its sound: 12 presets on (HI TOM 11, round to 1 = KICK)
     s.enc(t, 3, -2); t += 200                 # DECAY -2
     for k in (3, 7, 11, 15): s.key(t, k); t += 120
     for i in range(3): s.press(t, 'EDIT'); t += 250
@@ -361,6 +362,7 @@ def sc_soak():
     pat = {16: (0, 4, 8, 12, 14), 17: (4, 12, 15), 18: (6, 10), 19: (1, 9), 20: (7, 11), 21: tuple(range(0, 16, 2)), 22: (3, 7, 11, 15), 23: (5, 13), 24: (9, 2)}
     for trk, steps in pat.items():
         s.key(t, trk); t += 150
+        if trk % 2 == 0 and trk > 16: s.press(t, 'HOME'); t += 150    # LT HT OH ZAP: SINE voices
         for k in steps: s.key(t, k); t += 100
     for i in range(3): s.press(t, 'EDIT'); t += 250
     s.enc(t, 2, 14); t += 200                 # TEMPO up 14 clicks (x3 where the host gathers them)
@@ -415,8 +417,57 @@ def sc_worst():
     check(not any(st.voice_on), 'stopped: every voice ended')
     st.lcd(os.path.join(HERE, 'shots', 'worst.png'))
 
+def sc_sine():
+    """HOME: a SINE voice on one track, its MOD page, SAVE and a restart"""
+    flash = os.path.join(HERE, 'runs', 'sine_flash.bin')
+    if os.path.exists(flash): os.remove(flash)
+    s = Script(); t = 1600
+    s.key(t, 18); t += 300                    # LT
+    s.press(t, 'HOME'); t += 300
+    s.press(t, 'EDIT'); t += 250; s.press(t, 'EDIT'); t += 250   # page 3: MOD
+    for e, d in ((2, 2), (3, 2), (4, -2), (5, 1)): s.enc(t, e, d); t += 200
+    a = run('sine1', s, t + 1500, flash=flash)
+    p = a.patch(2)
+    check(p['eng'] == 1 and all(a.patch(k)['eng'] == 0 for k in range(NT) if k != 2), 'HOME: LT is SINE, the others are not')
+    check((p['mtune'], p['mlevel'], p['strike'], p['hold']) == (38 + 7 + 2, 66, 28, 1), f"the MOD page's knobs ({p['mtune']} {p['mlevel']} {p['strike']} {p['hold']})")
+    a.lcd(os.path.join(HERE, 'shots', 'sine_mod.png'))
+    s.press(t, 'SAVE'); t += 2500
+    run('sine2', s, t, flash=flash)
+    b = run('sine3', Script(), 1500, flash=flash)
+    check(b.patches[2][10:] == a.patches[2][10:], 'SAVE and a restart: the SINE track is back')
+
+def sc_worst_sine():
+    """the worst case with all 9 tracks SINE, in each MODE: every step, longest decays, the LFO on, 240 BPM"""
+    from concurrent.futures import ThreadPoolExecutor
+    def one(mode):
+        s = Script(); t = 1600
+        for trk in range(16, 16 + NT):
+            s.key(t, trk); t += 100
+            s.press(t, 'HOME'); t += 120
+            d = mode - (0, 5, 0, 0, 0, 5, 5, 2, 1)[trk - 16]   # from its first sound's MODE
+            for i in range(abs(d)): s.enc(t, 1, 1 if d > 0 else -1); t += 60
+            for i in range(5): s.enc(t, 3, 30); t += 100
+        s.press(t, 'EDIT'); t += 250          # page 2: the LFO as TRI FLT, deep
+        for trk in range(16, 16 + NT):
+            s.key(t, trk); t += 100
+            for i in range(4): s.enc(t, 0, 1); t += 60
+            for i in range(2): s.enc(t, 5, 30); t += 100
+        for i in range(2): s.press(t, 'EDIT'); t += 250
+        for i in range(4): s.enc(t, 2, 40); t += 150
+        s.press(t, 'EDIT'); t += 300
+        s.press(t, 'REC'); t += 200
+        s.press(t, 'PLAY'); tp = t
+        for k in range(600): s.midi(tp + 400 + k * 13, '%02x3c7f' % (0x90 + k % NT))   # every track struck 8 times a second
+        t = tp + 9000
+        s.press(t, 'PLAY')
+        return run(f'worst_sine_{mode}', s, t + 6000)
+    with ThreadPoolExecutor(6) as ex: runs = list(ex.map(one, range(6)))
+    for m, st in enumerate(runs):
+        ok = all(st.patch(k)['eng'] == 1 and st.patch(k)['mode'] == m and st.patch(k)['decay'] == 127 and st.patch(k)['lfo_wave'] == 4 for k in range(NT))
+        check(ok and st.load_max < 90 and not any(st.voice_on), f"MODE {'ABCDEF'[m]}: the worst audio block used {st.load_max:.1f} % of the CPU, nothing stuck (set up right: {ok})")
+
 SCENARIOS = dict(tracks=sc_tracks, pages=sc_pages, presets=sc_presets, sequencer=sc_sequencer, save=sc_save, save_playing=sc_save_playing, midi=sc_midi,
-                 mix=sc_mix, soak=sc_soak, worst=sc_worst)
+                 mix=sc_mix, soak=sc_soak, worst=sc_worst, sine=sc_sine, worst_sine=sc_worst_sine)
 
 if __name__ == '__main__':
     os.makedirs(os.path.join(HERE, 'shots'), exist_ok=True)

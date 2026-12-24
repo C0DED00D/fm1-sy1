@@ -3,6 +3,7 @@
  * out/tests/sy1_NN_NAME.wav, and pattern 1 playing to out/tests/sy1_pattern1.wav. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include <stdint.h>
 
@@ -119,6 +120,20 @@ static uint64_t until_hit(uint32_t t, uint64_t max)
     while (T - t0 < max) { chunk(); if (trig[t]) return T - CH - t0; }
     return max;
 }
+
+/* the next 16384 frames of the left channel, and what is in them: a tone's amplitude (Hann window), the rms */
+static double tw[16384];
+static void tone_run(void) { uint32_t i, j; for (i = 0; i < 16384u; i += CH) { chunk(); for (j = 0; j < CH; j++) tw[i + j] = outb[2u * j]; } }
+static double tone_at(double f)
+{
+    double c = 0, s = 0, w; uint32_t i;
+    for (i = 0; i < 16384u; i++) { w = 1 - cos(2 * 3.14159265358979 * i / 16384.); c += w * tw[i] * cos(2 * 3.14159265358979 * f * i / SR); s += w * tw[i] * sin(2 * 3.14159265358979 * f * i / SR); }
+    return 2 * sqrt(c * c + s * s) / 16384.;
+}
+/* (each voice is a few cents out, as built: the strongest within 1 %) */
+static double tone(double f) { double m = 0, a; int k; for (k = -8; k <= 8; k++) if ((a = tone_at(f * (1 + k / 800.))) > m) m = a; return m; }
+static double tone_rms(void) { double e = 0; uint32_t i; for (i = 0; i < 16384u; i++) e += tw[i] * tw[i]; return sqrt(e / 16384.); }
+static uint32_t zero_cross(uint32_t n) { uint32_t i, j, z = 0; static int32_t last; for (i = 0; i < n; i += CH) { chunk(); for (j = 0; j < CH; j++) { int32_t x = outb[2u * j]; if ((x > 0) != (last > 0)) z++; last = x; } } return z; }
 
 int main(void)
 {
@@ -407,6 +422,82 @@ int main(void)
         hb_module.draw(1);
     }
 
+    printf("sine\n");
+    {
+        sy_patch_t was = S.p[0], *p = &S.p[0];
+        double a1, a2, a3; uint32_t m;
+        btn(HB_BTN_HOME);
+        CHECK(p->eng == 1 && p->mtune == was.note + 7, "HOME: BD is a SINE voice, OSC2 a fifth up at first");
+        adv(256); quiet();
+        btn(HB_BTN_HOME); quiet();
+        p->mtune = was.mtune; p->mlevel = was.mlevel; p->strike = was.strike;
+        CHECK(!memcmp(p, &was, sizeof was), "HOME again: the SY-1 sound as it was");
+        /* what each mode sounds: OSC1 at A4 (440 Hz), OSC2 at A5 + a fifth (1319 Hz), wide open, no strike */
+        btn(HB_BTN_HOME); quiet();
+        p->note = 69; p->mtune = 88; p->fine = 0; p->decay = 127; p->width = 127; p->sw_dir = 0; p->lfo_wave = 0; p->hold = 0; p->strike = 0; p->level = 100;
+#define TONES(md, lv) do { p->mode = md; p->mlevel = lv; quiet(); queue_hit(0, 0, 100u); adv(2048); tone_run(); } while (0)
+        TONES(0, 127); a1 = tone(440); a2 = tone(1318.5); a3 = tone(880);
+        CHECK(a1 > 1000 && a2 > a1 / 2 && a3 < a1 / 30, "A: both sines, nothing else (%.0f %.0f, %.0f between)", a1, a2, a3);
+        TONES(0, 0); a1 = tone(440); a2 = tone(1318.5);
+        CHECK(a2 < a1 / 100, "A, MOD LEVEL 0: OSC1 alone (%.0f %.0f)", a1, a2);
+        TONES(1, 127); a1 = tone(1 / (1 / 440. + 1 / 1318.5));
+        CHECK(a1 > 500 , "B: a cycle of each in turn, repeating at 330 Hz (%.0f)", a1);
+        TONES(2, 0); a1 = tone(440); a2 = tone(440 + 1318.5);
+        CHECK(a1 > 1000 && a2 < a1 / 100, "C, MOD LEVEL 0: a plain sine (%.0f %.0f)", a1, a2);
+        TONES(2, 40); a2 = tone(440 + 1318.5); a3 = tone(1318.5 - 440);
+        CHECK(a2 > 300 && a3 > 300, "C: FM sidebands either side, the lower one through zero (%.0f %.0f)", a2, a3);
+        p->mtune = 57; TONES(3, 0); a1 = tone(220); a2 = tone(330);
+        CHECK(a2 < (a1 + tone(440)) / 30, "D: OSC1 locked to OSC2's 220 Hz (%.0f, %.0f at 330)", a1, a2);
+        p->note = 76; TONES(3, 0); a1 = tone(220) + tone(440) + tone(660) + tone(880); a2 = tone(330) + tone(550);
+        CHECK(a1 > 1000 && a2 < a1 / 20, "D: tuned away from it, still locked (%.0f, %.0f between)", a1, a2);
+        p->note = 69; p->mtune = 88; TONES(4, 0); a1 = tone(1318.5 - 440); a2 = tone(1318.5 + 440); a3 = tone(440) + tone(1318.5);
+        CHECK(a1 > 500 && a2 > 500 && a3 < a1 / 20, "E: the sum and the difference, not the two (%.0f %.0f, %.0f)", a1, a2, a3);
+        TONES(5, 0); CHECK(tone_rms() < 2, "F, MOD LEVEL 0: silent");
+        TONES(5, 127); a1 = tone_rms();
+        CHECK(a1 > 500 && tone(440) < a1 / 3, "F: noise, no tone (rms %.0f)", a1);
+        /* the filter: four poles. OSC1 an octave apart, far above the cutoff */
+        p->width = 10; p->note = 84; p->mtune = 96; TONES(0, 127); a1 = tone(1046.5); a2 = tone(2093);
+        CHECK(a1 / a2 > 10 && a1 / a2 < 18, "the filter falls ~24 dB an octave (x%.1f)", a1 / a2);
+        /* STRIKE: up at the hit, at its pitch in a few ms */
+        p->width = 127; p->note = 45; p->strike = 127; p->mode = 0; p->mlevel = 0;
+        quiet(); queue_hit(0, 0, 100u); m = zero_cross(220); i = zero_cross(882);
+        CHECK(m > 10 && i <= 6, "STRIKE: %u crossings in the first 5 ms, %u in the 20 after", m, i);
+        /* the LFO on the volume */
+        p->strike = 0; p->note = 69; p->lfo_wave = 3; p->lfo_depth = 127; p->lfo_speed = 90; quiet(); queue_hit(0, 0, 100u); adv(2048);
+        { int32_t hi = 0, lo = 1 << 30, c; for (k = 0; k < 400; k++) { for (i = 0, c = 0; i < 10; i++) { int32_t x = chunk(); if (x > c) c = x; } if (c > hi) hi = c; if (c < lo) lo = c; }
+          CHECK(lo < hi / 20, "LFO on FLT: the volume goes up and down (%d..%d)", lo, hi); }
+        btn(HB_BTN_HOME); CHECK(p->lfo_wave == 1, "back to SY-1: the LFO is an SY-1's again");
+        /* any knob anywhere, switching while it rings: nothing out of range (the sanitizers watch) */
+        for (k = 0; k < 3000u; k++) {
+            uint32_t r = (uint32_t)rand();
+            if (r % 7u == 0) btn(r % 2u ? HB_BTN_HOME : HB_BTN_EDIT); else enc(r % 6u, (int32_t)(r / 64u % 61u) - 30);
+            if (k % 5u == 0) queue_hit(sel, (int32_t)(r / 4096u % 49u) - 24, 127u);
+            adv(64); if (k % 50u == 0) hb_module.draw(1);
+        }
+        for (i = 0; page != 0u && i < 4u; i++) btn(HB_BTN_EDIT);
+        quiet(); adv(SR * 4u); CHECK(nvoices() == 0, "random knobs and switching: every voice ends");
+        kit_defaults(); sel = 0;
+    }
+
+    printf("a V06 or V07 save\n");
+    {
+        store2_t o; uint32_t ok = 1;
+        memset(&o, 0, sizeof o); o.magic = STORE_MAGIC; o.version = 2;
+        for (k = 0; k < NT; k++) {
+            memcpy(&o.p[k], &SY_PRESET[k], sizeof o.p[k]); o.p[k].decay = (uint8_t)(40u + k); o.preset[k] = (uint8_t)k;
+            for (i = 0; i < NPAT; i++) { o.pat[i].on[k] = (uint16_t)(i * 256u + k); o.pat[i].acc[k] = (uint16_t)k; }
+        }
+        o.tempo = 99; o.swing = 58; o.len = 14; o.voices = 5; o.mute = 0x102u; o.cur = 6;
+        CHECK(sizeof o == 844u, "the record is 844 bytes, as V07 wrote it (%u)", (unsigned)sizeof o);
+        memcpy(bank, &o, sizeof o); bank_n = sizeof o; bank_has = 1; memset(&S, 0xAA, sizeof S);
+        hb_module.init(&HOST);
+        for (k = 0; k < NT; k++) if (memcmp(&S.p[k], &o.p[k], sizeof o.p[k]) || S.p[k].eng || S.p[k].mtune || S.preset[k] != k) ok = 0;
+        CHECK(ok && !memcmp(S.pat, o.pat, sizeof S.pat), "every sound and pattern back, all SY-1");
+        CHECK(S.tempo == 99 && S.swing == 58 && S.len == 14 && S.voices == 5 && S.mute == 0x102u && S.cur == 6, "the settings too");
+        sel = 2; btn(HB_BTN_HOME); S.p[2].mlevel = 77; btn(HB_BTN_SAVE); memset(&S, 0, sizeof S); hb_module.init(&HOST);
+        CHECK(S.p[2].eng == 1 && S.p[2].mlevel == 77 && S.p[1].eng == 0, "SAVE: a SINE track stays one");
+    }
+
     printf("a V05 save\n");                     /* eight tracks: each comes back under its own name, MT new and empty */
     {
         static const uint8_t to[NT1] = {0, 1, 2, 4, 5, 6, 7, 8};
@@ -414,7 +505,7 @@ int main(void)
         memset(&o, 0, sizeof o);
         o.magic = STORE_MAGIC; o.version = 1;
         for (k = 0; k < NT1; k++) {
-            o.preset[k] = (uint8_t)k; o.p[k] = SY_PRESET[k]; o.p[k].decay = (uint8_t)(40u + k);
+            o.preset[k] = (uint8_t)k; memcpy(&o.p[k], &SY_PRESET[k], sizeof o.p[k]); o.p[k].decay = (uint8_t)(40u + k);
             for (i = 0; i < NPAT; i++) { o.pat[i].on[k] = (uint16_t)(i * 256u + k + 1u); o.pat[i].acc[k] = (uint16_t)(k + 1u); }
         }
         o.tempo = 133; o.swing = 60; o.len = 12; o.voices = 8; o.mute = 0x84u; o.cur = 3;
@@ -422,7 +513,7 @@ int main(void)
         memcpy(bank, &o, sizeof o); bank_n = sizeof o; bank_has = 1;
         hb_module.init(&HOST);
         for (k = 0; k < NT1; k++) {
-            if (S.preset[to[k]] != k || memcmp(&S.p[to[k]], &o.p[k], sizeof(sy_patch_t))) ok = 0;
+            if (S.preset[to[k]] != k || memcmp(&S.p[to[k]], &o.p[k], sizeof(patch_old_t)) || S.p[to[k]].eng) ok = 0;
             for (i = 0; i < NPAT; i++) if (S.pat[i].on[to[k]] != o.pat[i].on[k] || S.pat[i].acc[to[k]] != o.pat[i].acc[k]) ok = 0;
         }
         CHECK(ok, "all eight sounds and all 16 patterns are back, each on its own track");
@@ -431,7 +522,7 @@ int main(void)
         CHECK(S.tempo == 133 && S.swing == 60 && S.len == 12 && S.cur == 3 && S.voices == NT, "the settings too, VOICES at all of them");
         CHECK(S.mute == 0x104u, "LT and ZAP still muted (%x)", S.mute);
         btn(HB_BTN_SAVE); S.tempo = 50; hb_module.init(&HOST);
-        CHECK(bank_n == sizeof(store_t) && S.tempo == 133, "SAVE: kept as V06 from here on");
+        CHECK(bank_n == sizeof(store_t) && S.tempo == 133, "SAVE: kept in the new form from here on");
     }
 
     printf("\n%d checks, %d failed\n", checks, fails);

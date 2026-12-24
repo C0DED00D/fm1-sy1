@@ -14,7 +14,8 @@ SY1 is a drum machine for the FM-1: nine drums, a 16-step sequencer and 16 patte
 4. [Set the volumes](#4-set-the-volumes)
 5. [Work with patterns](#5-work-with-patterns)
 6. [Go deeper into the sound](#6-go-deeper-into-the-sound)
-7. [Reference](#7-reference)
+7. [The other voice: SINE](#7-the-other-voice-sine)
+8. [Reference](#8-reference)
 
 ## 1. The kit
 
@@ -77,11 +78,14 @@ The bottom of the screen shows the selected drum, its sound and its settings. He
 | Drums | KICK, SNARE, TOM, MID TOM, HI TOM |
 | Hats and metal | HAT, OPEN HAT, METAL |
 | Effects | ZAP, BOING, DROP, LASER, RANDOM, UFO |
+| SINE drums | SUB (kick), PUNCH (kick), GRIT (snare), TICK (hat), CLANK, BELL |
+| SINE effects | BRRP, SNARL |
 
 Turning PRESETS replaces the changes you made to that drum's sound. Its hits stay, and so does how loud you set it.
 
 These sounds are SY1's own. The Pearl SY-1 it is modelled on had only knobs, no presets. KICK, SNARE, TOM, HAT, METAL, ZAP
-and DROP were matched to recordings of a real SY-1; the others were set by ear.
+and DROP were matched to recordings of a real SY-1; the others were set by ear. What SINE means is in
+[section 7](#7-the-other-voice-sine).
 
 **Then adjust it** with KNOB1 to KNOB4. For most sounds, these are all you need:
 
@@ -201,7 +205,53 @@ ALGORITHM and SELECT do the same as on the SOUND page.
 
 ALGORITHM changes the pattern and SELECT the drum.
 
-## 7. Reference
+## 7. The other voice: SINE
+
+Each drum can use one of two kinds of voice. **SY-1** is the warm analog style described so far. **SINE** is cleaner, and it
+goes from deep and pure to harsh and metallic.
+
+**To try it:** pick a drum and press **HOME**. The screen says SINE next to the drum's sound, and HOME lights up. Press HOME
+again to go back. Both share the same knob settings, so a change to TUNE or MODE in one is heard in the other too. You can
+mix both kinds in one kit.
+
+The quickest way in is **PRESETS**: the eight SINE sounds come after MID TOM, and picking one switches the drum to SINE for
+you.
+
+### What changes
+
+TUNE, DECAY, WIDTH, LEVEL and the sweep work as before. Two things are different.
+
+**ALGORITHM picks from six other MODEs,** each with two sine tones:
+
+| MODE | What you hear | What MOD LVL does | Good for |
+| --- | --- | --- | --- |
+| A | Both tones together | Volume of the second tone | Deep kicks, toms |
+| B | The tones taking turns, very fast | Volume of the second tone | Growls, burps |
+| C | The second tone bends the first | How far it bends | Bells, snarls |
+| D | The first tone forced into step with the second | Distortion | Hard kicks, leads |
+| E | The tones multiplied together | Distortion | Clanks, gongs |
+| F | Noise. TUNE sets how coarse it is | Volume of the noise | Snares, hats |
+
+**The CMOS page becomes the MOD page:**
+
+![The MOD page of a SINE drum](docs/mod.png)
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| KNOB1 | MOD TUN | The second tone's pitch |
+| KNOB2 | MOD LVL | Depends on the MODE, as above |
+| KNOB3 | STRIKE | A very short, high click at the start of the hit |
+| KNOB4 | HOLD | The hit stays loud, then stops short |
+
+On the SWEEP page, SELECT has two more LFO choices. SQR FLT and TRI FLT make the brightness and volume pulse instead of the
+pitch.
+
+**Try it:** put SNARL on LT, then turn MOD TUN slowly while it plays.
+
+SINE is inspired by the BRAP SY1 from [Subconscious Communications](https://www.subcontoy.com/brapsy1/brap-sy1). It was made
+from their published description and set by ear, so it is not a copy, and they have no part in it.
+
+## 8. Reference
 
 ### Every button
 
@@ -210,6 +260,7 @@ ALGORITHM changes the pattern and SELECT the drum.
 | **PLAY** | Start or stop |
 | **REC** | Live recording on or off |
 | **SAVE** | Keep the sounds, settings and all patterns |
+| **HOME** | Switch the selected drum between SY-1 and SINE |
 | **ENV** | The volumes (MIX), on or off |
 | **EDIT** | Next knob page |
 | **FX** | The lower keys set louder hits, on or off |
@@ -218,7 +269,7 @@ ALGORITHM changes the pattern and SELECT the drum.
 | **OCT- / OCT+** | Previous or next pattern. With GLO: copy this pattern there |
 | **GLO + ARP** | Clear the selected drum's hits |
 
-For GLO, hold it and press the other button. HOME and LFO do nothing; LFO's light blinks on the beat.
+For GLO, hold it and press the other button. LFO does nothing; its light blinks on the beat.
 
 ### If something seems wrong
 
@@ -242,4 +293,5 @@ Every note and controller number is in the [README](README.md#midi).
 
 ### Updating from an older version
 
-V07 moved the steps to the lower keys and the drums to the upper keys, and added the MIX screen. Kits saved by V05 and V06 load as they were.
+V07 moved the steps to the lower keys and the drums to the upper keys, and added the MIX screen. V08 added
+SINE. Kits saved by V05 or later load as they were.

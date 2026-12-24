@@ -12,9 +12,14 @@ holds, then stops), OSC2 (the second oscillator's pitch against the first) and X
 pitch). How the sound is made: [sy1/voice.h](sy1/voice.h).
 
 A track struck again restarts its own voice, as a real SY-1 channel does, so no track cuts another's tail. The
-closed hat (CH) chokes the open hat (OH). All nine tracks ringing at once take about 68 % of the FM-1's CPU in
+closed hat (CH) chokes the open hat (OH). All nine tracks ringing at once take about 69 % of the FM-1's CPU in
 fm1-live's measured-cycle mode (`FM1_STRICT=1`); VOICES on page 4 can lower how many sound at once (the quietest
 fades out for a new hit) if a real unit runs short.
+
+Any track can switch to a second kind of voice, SINE: two separately tuned sine oscillators in six other modes (mixed,
+alternating cycles, FM through zero, hard sync, multiplied, clocked noise) into a 24 dB filter, with a strike tone. It is
+inspired by [Subconscious Communications' BRAP SY1](https://www.subcontoy.com/brapsy1/brap-sy1), made from its published
+description and by ear; Subconscious Communications has no part in it.
 
 **New to SY1? Start with the [manual](MANUAL.md).**
 
@@ -32,7 +37,7 @@ installs SY1, and updates it later.
 | MIDI channel 10 (GM) | 35, 36 | 38, 40 | 41, 43, 45 | 47, 48 | 50 | 42, 44 | 46 | 49, 51, 56 | 37, 39 |
 
 Sounds (PRESETS loads one into the selected track): TOM, KICK, ZAP, BOING, METAL, DROP, LASER, HAT, SNARE, RANDOM,
-UFO, HI TOM, OPEN HAT, MID TOM. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a real
+UFO, HI TOM, OPEN HAT, MID TOM, and with a SINE voice SUB, PUNCH, GRIT, TICK, CLANK, BELL, BRRP, SNARL. Since V02, KICK, TOM, SNARE, HAT, ZAP, METAL and DROP are fitted to recordings of a real
 Pearl SY-1 (the raw one-shots in MusicRadar's free retro drum machine pack, whose SY-1 settings are not
 published), by their spectrum over the first half second; the rest are set by ear.
 
@@ -58,6 +63,8 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **SEL:** the next track (GLO + SEL: the one before). **SEQ:** mute the selected track.
 - **OCT- / OCT+:** the pattern before or after (while playing, at the next bar). GLO + OCT: copy this pattern
   there first.
+- **HOME:** the selected track's voice, SY-1 or SINE. A SINE track's page 3 is MOD: KNOB1 OSC2's note, KNOB2 MOD LEVEL, KNOB3
+  STRIKE, KNOB4 HOLD; its LFO can also move the filter and volume (SQR FLT, TRI FLT).
 - **ENV:** MIX, every track's LEVEL as a bar. The lower keys set the selected track's, KNOB4 finely; KNOB3 moves all the
   others together. ENV or EDIT goes back.
 - **GLO + ARP:** clear the selected track's steps in this pattern.
@@ -65,7 +72,7 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **SAVE:** the kit, the settings and all 16 patterns, kept through power-offs.
 
 OSC2 and X-MOD are heard in the MODEs that use the second oscillator (B, C, D, E). Settings saved by V04 or
-earlier are not read (it starts from the kit above and pattern 1). A V05 save is: its eight tracks come back round an
+earlier are not read (it starts from the kit above and pattern 1). A V06 or V07 save is, whole. A V05 save is too: its eight tracks come back round an
 empty MT, new in V06, which moved HT to ZAP up a MIDI channel.
 
 ## MIDI
@@ -76,7 +83,7 @@ empty MT, new in V06, which moved HT to ZAP up a MIDI channel.
 - **Clock:** F8 clock, FA start, FB continue (from the step after where FC stopped), FC stop: the sequencer
   follows them (6 clocks a step), SWING included. With no clock for half a second it goes back to its own TEMPO.
   Song Position Pointer is not used.
-- **Controllers,** on channels 1 to 9 for that track: 7 LEVEL, 14 CMOS, 15 HOLD, 16 OSC2 (0 is -24, 127 is +24
+- **Controllers,** on channels 1 to 9 for that track: 7 LEVEL, 12 voice (64 and up: SINE), 13 STRIKE, 18 MOD TUNE, 19 MOD LEVEL, 14 CMOS, 15 HOLD, 16 OSC2 (0 is -24, 127 is +24
   semitones), 17 X-MOD, 20 MODE, 21 TUNE, 22 FINE, 23 DECAY, 24 WIDTH, 25 SWEEP SPEED, 26 SWEEP direction, 27 SWEEP
   RANGE, 28 LFO SPEED, 29 LFO wave, 30 LFO DEPTH, 31 S&H.
 
