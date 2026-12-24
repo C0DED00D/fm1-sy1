@@ -424,12 +424,13 @@ def sc_sine():
     s = Script(); t = 1600
     s.key(t, 18); t += 300                    # LT
     s.press(t, 'HOME'); t += 300
+    for e, d in ((0, 2), (5, 2)): s.enc(t, e, d); t += 200       # page 1: SELECT MOD TUNE, KNOB4 MOD LEVEL
     s.press(t, 'EDIT'); t += 250; s.press(t, 'EDIT'); t += 250   # page 3: MOD
-    for e, d in ((2, 2), (3, 2), (4, -2), (5, 1)): s.enc(t, e, d); t += 200
+    for e, d in ((2, -2), (3, 1)): s.enc(t, e, d); t += 200      # STRIKE, HOLD
     a = run('sine1', s, t + 1500, flash=flash)
     p = a.patch(2)
     check(p['eng'] == 1 and all(a.patch(k)['eng'] == 0 for k in range(NT) if k != 2), 'HOME: LT is SINE, the others are not')
-    check((p['mtune'], p['mlevel'], p['strike'], p['hold']) == (38 + 7 + 2, 66, 28, 1), f"the MOD page's knobs ({p['mtune']} {p['mlevel']} {p['strike']} {p['hold']})")
+    check((p['mtune'], p['mlevel'], p['strike'], p['hold']) == (38 + 7 + 2, 66, 28, 1), f"MOD TUNE and LEVEL on page 1, STRIKE and HOLD on MOD ({p['mtune']} {p['mlevel']} {p['strike']} {p['hold']})")
     a.lcd(os.path.join(HERE, 'shots', 'sine_mod.png'))
     s.press(t, 'SAVE'); t += 2500
     run('sine2', s, t, flash=flash)

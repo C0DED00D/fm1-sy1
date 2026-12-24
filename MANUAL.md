@@ -219,7 +219,9 @@ you.
 
 ### What changes
 
-TUNE, DECAY, WIDTH, LEVEL and the sweep work as before. Two things are different.
+TUNE, DECAY, WIDTH and the sweep work as before. Three things are different.
+
+![The SOUND page of a SINE drum](docs/sine.png)
 
 **ALGORITHM picks from six other MODEs,** each with two sine tones:
 
@@ -232,21 +234,28 @@ TUNE, DECAY, WIDTH, LEVEL and the sweep work as before. Two things are different
 | E | The tones multiplied together | Distortion | Clanks, gongs |
 | F | Noise. TUNE sets how coarse it is | Volume of the noise | Snares, hats |
 
+**Two knobs on the SOUND page shape the second tone:**
+
+| Knob | Name | What it does |
+| --- | --- | --- |
+| SELECT | MOD TUN | The second tone's pitch |
+| KNOB4 | MOD LVL | Depends on the MODE, as above |
+
 **The CMOS page becomes the MOD page:**
 
 ![The MOD page of a SINE drum](docs/mod.png)
 
 | Knob | Name | What it does |
 | --- | --- | --- |
-| KNOB1 | MOD TUN | The second tone's pitch |
-| KNOB2 | MOD LVL | Depends on the MODE, as above |
-| KNOB3 | STRIKE | A very short, high click at the start of the hit |
-| KNOB4 | HOLD | The hit stays loud, then stops short |
+| KNOB1 | STRIKE | A very short, high click at the start of the hit |
+| KNOB2 | HOLD | The hit stays loud, then stops short |
+| KNOB4 | LEVEL | How loud the drum is. **ENV** (MIX) sets this too |
+| SELECT | FINE | Small tuning changes |
 
 On the SWEEP page, SELECT has two more LFO choices. SQR FLT and TRI FLT make the brightness and volume pulse instead of the
 pitch.
 
-**Try it:** put SNARL on LT, then turn MOD TUN slowly while it plays.
+**Try it:** put SNARL on LT, then turn SELECT (MOD TUN) slowly while it plays.
 
 SINE is inspired by the BRAP SY1 from [Subconscious Communications](https://www.subcontoy.com/brapsy1/brap-sy1). It was made
 from their published description and set by ear, so it is not a copy, and they have no part in it.
@@ -275,7 +284,7 @@ For GLO, hold it and press the other button. LFO does nothing; its light blinks 
 
 | What happens | Try |
 | --- | --- |
-| A drum makes no sound in the beat | If the screen says MUTE, press SEQ. Otherwise turn its LEVEL up |
+| A drum makes no sound in the beat | If the screen says MUTE, press SEQ. Otherwise press ENV and turn KNOB4 up |
 | The lower keys do not add hits | The MIX screen is open: press ENV |
 | The lower keys turn squares red | Louder hits are on: press FX |
 | Upper keys add hits you did not want | Recording is on: press REC |

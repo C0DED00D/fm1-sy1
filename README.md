@@ -63,8 +63,8 @@ below the selected track's sound and the four knobs of the page EDIT has chosen.
 - **SEL:** the next track (GLO + SEL: the one before). **SEQ:** mute the selected track.
 - **OCT- / OCT+:** the pattern before or after (while playing, at the next bar). GLO + OCT: copy this pattern
   there first.
-- **HOME:** the selected track's voice, SY-1 or SINE. A SINE track's page 3 is MOD: KNOB1 OSC2's note, KNOB2 MOD LEVEL, KNOB3
-  STRIKE, KNOB4 HOLD; its LFO can also move the filter and volume (SQR FLT, TRI FLT).
+- **HOME:** the selected track's voice, SY-1 or SINE. On a SINE track, SELECT and KNOB4 of page 1
+  are OSC2's note and MOD LEVEL, and page 3 is MOD: KNOB1 STRIKE, KNOB2 HOLD, KNOB4 LEVEL, SELECT FINE; its LFO can also move the filter and volume (SQR FLT, TRI FLT).
 - **ENV:** MIX, every track's LEVEL as a bar. The lower keys set the selected track's, KNOB4 finely; KNOB3 moves all the
   others together. ENV or EDIT goes back.
 - **GLO + ARP:** clear the selected track's steps in this pattern.

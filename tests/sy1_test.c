@@ -429,7 +429,21 @@ int main(void)
         btn(HB_BTN_HOME);
         CHECK(p->eng == 1 && p->mtune == was.note + 7, "HOME: BD is a SINE voice, OSC2 a fifth up at first");
         adv(256); quiet();
+        {
+            sy_patch_t a = *p, b = *p; uint32_t g;
+            page = 0; enc(HB_ENC_SELECT, 1); enc(HB_ENC_KNOB4, 1); hb_module.draw(0);
+            b.mtune++; b.mlevel++;
+            CHECK(!memcmp(p, &b, sizeof b) && strstr(info_shown[1], "MOD TUN") && strstr(info_shown[3], "MOD LVL"), "SINE, page 1: SELECT MOD TUNE, KNOB4 MOD LEVEL, and nothing else moves");
+            *p = a; b = a; page = 2;
+            for (g = HB_ENC_KNOB1; g <= HB_ENC_KNOB4; g++) enc(g, 1);
+            enc(HB_ENC_SELECT, 1); hb_module.draw(0);
+            b.strike++; b.hold++; b.level++; b.fine++;
+            CHECK(!memcmp(p, &b, sizeof b) && strstr(info_shown[2], "STRIKE") && strstr(info_shown[3], "LEVEL"), "SINE, MOD page: STRIKE, HOLD, LEVEL, FINE");
+            *p = a; page = 0; hb_module.draw(0);
+        }
         btn(HB_BTN_HOME); quiet();
+        hb_module.draw(0); { sy_patch_t a = *p; enc(HB_ENC_SELECT, 1); enc(HB_ENC_KNOB4, 1); hb_module.draw(0);
+          CHECK(p->fine == a.fine + 1 && p->level == a.level + 1 && p->mtune == a.mtune && strstr(info_shown[1], "FINE") && strstr(info_shown[3], "|LEVEL"), "SY-1, page 1: FINE and LEVEL as ever"); *p = a; }
         p->mtune = was.mtune; p->mlevel = was.mlevel; p->strike = was.strike;
         CHECK(!memcmp(p, &was, sizeof was), "HOME again: the SY-1 sound as it was");
         /* what each mode sounds: OSC1 at A4 (440 Hz), OSC2 at A5 + a fifth (1319 Hz), wide open, no strike */

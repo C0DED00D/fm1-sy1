@@ -527,12 +527,16 @@ static void encoder(uint32_t id, int32_t d)
         dirty = 1;
         return;
     }
-    if (page == 2u && p->eng) switch (id) {     /* SINE's MOD page */
-    case HB_ENC_KNOB1: p->mtune = (uint8_t)clampi(p->mtune + d, 12, 120); dirty = 1; return;
-    case HB_ENC_KNOB2: p->mlevel = (uint8_t)clampi(p->mlevel + step, 0, 127); dirty = 1; return;
-    case HB_ENC_KNOB3: p->strike = (uint8_t)clampi(p->strike + step, 0, 127); dirty = 1; return;
-    case HB_ENC_KNOB4: p->hold = (uint8_t)clampi(p->hold + step, 0, 127); dirty = 1; return;
+    if (!page && p->eng) switch (id) {          /* SINE: OSC2's two on the first page, for FINE and LEVEL */
+    case HB_ENC_SELECT: p->mtune = (uint8_t)clampi(p->mtune + d, 12, 120); dirty = 1; return;
+    case HB_ENC_KNOB4: p->mlevel = (uint8_t)clampi(p->mlevel + step, 0, 127); dirty = 1; return;
     default: break;
+    }
+    if (page == 2u && p->eng) switch (id) {     /* SINE's MOD page: those, STRIKE and HOLD */
+    case HB_ENC_KNOB1: p->strike = (uint8_t)clampi(p->strike + step, 0, 127); dirty = 1; return;
+    case HB_ENC_KNOB3: return;
+    case HB_ENC_KNOB4: p->level = (uint8_t)clampi(p->level + step, 0, 127); dirty = 1; return;
+    default: break;                             /* (HOLD is KNOB2 for both kinds) */
     }
     switch (id) {
     case HB_ENC_ALGORITHM:
@@ -880,18 +884,23 @@ static void draw(uint32_t full)
             draw_pairs(3, "LFO SPD", v1, "LFO DEP", v2, full);
         } else {
             v1[0] = (char)('A' + p->mode); v1[1] = 0;
-            q = put_num(v2, p->fine, 1); put(q, " CT");
-            draw_pairs(1, "MODE", v1, "FINE", v2, full);
+            if (!page && p->eng) {
+                put_note(v2, p->mtune);
+                draw_pairs(1, "MODE", v1, "MOD TUN", v2, full);
+            } else {
+                q = put_num(v2, p->fine, 1); put(q, " CT");
+                draw_pairs(1, "MODE", v1, "FINE", v2, full);
+            }
             if (!page) {
                 put_note(v1, p->note); put_num(v2, p->decay, 0);
                 draw_pairs(2, "TUNE", v1, "DECAY", v2, full);
-                put_num(v1, p->width, 0); put_num(v2, p->level, 0);
-                draw_pairs(3, "WIDTH", v1, "LEVEL", v2, full);
+                put_num(v1, p->width, 0); put_num(v2, p->eng ? p->mlevel : p->level, 0);
+                draw_pairs(3, "WIDTH", v1, p->eng ? "MOD LVL" : "LEVEL", v2, full);
             } else if (p->eng) {
-                put_note(v1, p->mtune); put_num(v2, p->mlevel, 0);
-                draw_pairs(2, "MOD TUN", v1, "MOD LVL", v2, full);
                 put_num(v1, p->strike, 0); put_num(v2, p->hold, 0);
-                draw_pairs(3, "STRIKE", v1, "HOLD", v2, full);
+                draw_pairs(2, "STRIKE", v1, "HOLD", v2, full);
+                put_num(v2, p->level, 0);
+                draw_pairs(3, "", "", "LEVEL", v2, full);
             } else {
                 put_num(v1, p->cmos, 0); put_num(v2, p->hold, 0);
                 draw_pairs(2, "CMOS", v1, "HOLD", v2, full);
