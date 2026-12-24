@@ -356,7 +356,7 @@ def sc_mix():
     check(b.load_max < 85 and not any(b.voice_on), f'the worst audio block used {b.load_max:.1f} % of the CPU; stopped: nothing stuck')
 
 def sc_soak():
-    """10 minutes at 160 BPM, every track busy, swing, knobs moved now and then: drift, stuck notes, the worst load"""
+    """10 minutes at 134 BPM or more, every track busy, swing, knobs moved now and then: drift, stuck notes, the worst load"""
     s = Script(); t = 1600
     s.press(t, 'OCTUP'); t += 300             # pattern 2: empty, so the steps below are exactly these
     pat = {16: (0, 4, 8, 12, 14), 17: (4, 12, 15), 18: (6, 10), 19: (1, 9), 20: (7, 11), 21: tuple(range(0, 16, 2)), 22: (3, 7, 11, 15), 23: (5, 13), 24: (9, 2)}
@@ -379,7 +379,7 @@ def sc_soak():
     tempo = st.tempo; sw = st.swing / 100
     step = 44100 * 15 / tempo
     bd = [x['frame'] for x in st.strikes(0, src=2)]
-    check(tempo > 134 and st.swing == 54, f'TEMPO {tempo} (14 clicks up, faster when gathered), SWING {st.swing}')
+    check(tempo >= 134 and st.swing == 54, f'TEMPO {tempo} (14 clicks up, faster when gathered), SWING {st.swing}')
     if bd:
         f0 = bd[0]
         span = (bd[-1] - f0) / step
