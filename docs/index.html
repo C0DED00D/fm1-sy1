@@ -1,0 +1,152 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SY1 for the FM-1: install and update</title>
+<meta name="description" content="Install or update SY1, a nine-track drum machine firmware for the M-VAVE FM-1, from the browser over USB.">
+<style>
+  :root { --bg: #f1efea; --panel: #fff; --ink: #1d1c1a; --muted: #66625a; --line: #d8d4ca; --accent: #c8271b;
+    --accent-ink: #fff; --good: #1f7040; --track: #e6e2d8; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171614; --panel: #22201d; --ink: #f0ede6; --muted: #aaa498; --line: #3b3832; --accent: #f0594b;
+      --accent-ink: #1b0705; --good: #74c893; --track: #35322c; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 36px 16px 48px; }
+  h1 { font-size: 44px; line-height: 1; margin: 0 0 10px; letter-spacing: -0.02em; }
+  h1 small { font-size: 16px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+  h2 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  a { color: var(--accent); }
+  img { display: block; width: 100%; height: auto; border-radius: 10px; margin: 20px 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 14px; }
+  section > :last-child { margin-bottom: 0; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 11px 20px; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink); }
+  button:disabled { background: var(--track); color: var(--muted); cursor: default; }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .status { margin: 12px 0 0; }
+  .status:empty { display: none; }
+  .good { color: var(--good); }
+  .bad { color: var(--accent); }
+  .muted { color: var(--muted); font-size: 14px; }
+  label { display: flex; gap: 10px; align-items: baseline; margin: 0 0 14px; }
+  progress { width: 100%; height: 12px; margin-top: 14px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SY1 <small id="version"></small></h1>
+  <p>A nine-track analog-style drum machine for the M-VAVE FM-1. Install or update it here, over USB.
+    <a href="https://github.com/C0DED00D/fm1-sy1/blob/main/MANUAL.md">Read the manual</a></p>
+  <img src="panel.png" alt="SY1 on the FM-1's panel, playing pattern 1">
+
+  <section>
+    <h2>1. Connect</h2>
+    <p>Plug the FM-1 into this computer and turn it on. Close other programs that use MIDI. Then press Connect, and
+      allow MIDI devices when the browser asks.</p>
+    <button id="connect" disabled>Connect</button>
+    <p id="found" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>2. Install</h2>
+    <p>It takes a minute or two. <strong>Keep the FM-1 plugged in and this page open until it says it is done.</strong></p>
+    <label id="replace" hidden><input type="checkbox" id="agree"><span id="replacetext"></span></label>
+    <button id="install" disabled>Install</button>
+    <progress id="bar" max="100" value="0" aria-label="Progress" hidden></progress>
+    <p id="state" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>Good to know</h2>
+    <p>A kit and patterns you kept with SAVE stay through an SY1 update.</p>
+    <p>If an install is cut short, plug the FM-1 back in, open this page again, and connect. It picks up from there.</p>
+    <p>To go back to the original firmware, use <a href="https://open.m-vave.com/fm1-workbench">M-VAVE's workbench</a>.</p>
+    <p class="muted">SY1 is free software (GPL-3.0), not made or endorsed by M-VAVE, and comes with no warranty.
+      <a href="https://github.com/C0DED00D/fm1-sy1">Source</a> ·
+      <a id="download" href="SY1.fwsc" download>Download the firmware file</a></p>
+  </section>
+</main>
+
+<script type="module">
+import { Updater, preparePackage } from "./updater.js";
+const $ = id => document.getElementById(id);
+let pkg = null, updater = null, kind = null, busy = false;
+
+const say = (el, text, tone = "") => { el.textContent = text; el.className = "status " + tone; };
+function refresh() {
+  $("connect").disabled = busy || !pkg;
+  $("install").disabled = busy || !kind || kind === "current" || (kind === "other" && !$("agree").checked);
+}
+
+const STEPS = {
+  check: () => "Getting the FM-1 ready…",
+  loader: () => "The FM-1 is switching to update mode…",
+  write: pc => "Writing " + pkg.version + "… " + pc + "%",
+  restart: () => "Written. The FM-1 is restarting…",
+  done: () => "Done. Your FM-1 is running SY1 " + pkg.version + ". Press PLAY.",
+};
+function progress(step, pc) {
+  $("bar").hidden = false;
+  if (step === "loader" || step === "check") $("bar").removeAttribute("value"); else $("bar").value = pc;
+  const text = STEPS[step](pc);
+  if ($("state").textContent !== text) say($("state"), text, step === "done" ? "good" : "");
+}
+
+$("connect").onclick = async () => {
+  if (!navigator.requestMIDIAccess) return say($("found"), "This browser cannot reach MIDI devices. Use Chrome or Edge on a computer.", "bad");
+  busy = true; kind = null; $("replace").hidden = true; $("agree").checked = false; $("bar").hidden = true;
+  say($("state"), ""); say($("found"), "Looking for the FM-1…"); refresh();
+  try {
+    let access;
+    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+    catch { throw new Error("The browser did not allow MIDI. Allow MIDI devices for this page (the icon by the address), then connect again."); }
+    await updater?.disconnect();
+    updater = new Updater(access, pkg, progress);
+    const found = await updater.connect();
+    kind = found.kind;
+    $("install").textContent = { resume: "Finish the install", older: "Update to " + pkg.version }[kind] || "Install SY1 " + pkg.version;
+    if (kind === "current") { say($("found"), "This FM-1 already has SY1 " + pkg.version + ". Nothing to do.", "good"); await updater.disconnect(); }
+    if (kind === "older") say($("found"), "Found your FM-1, running another version of SY1.", "good");
+    if (kind === "resume") say($("found"), "Found your FM-1. It is waiting for an update to be finished.", "good");
+    if (kind === "other") {
+      say($("found"), "Found your FM-1, running other firmware (" + found.identity + ").", "good");
+      $("replacetext").textContent = "Replace that firmware with SY1. I have backed up anything on it that I want to keep.";
+      $("replace").hidden = false;
+    }
+  } catch (e) { say($("found"), e.message, "bad"); }
+  busy = false; refresh();
+};
+$("agree").onchange = refresh;
+$("install").onclick = async () => {
+  busy = true; $("agree").disabled = true; refresh();
+  try {
+    await updater.install();
+    say($("found"), ""); $("replace").hidden = true;
+  } catch (e) {
+    $("bar").hidden = true;
+    say($("state"), e.message + (updater.writing ? " The install is not finished: replug the FM-1 and connect again to finish it."
+      : " Nothing was written. Connect again to retry."), "bad");
+    say($("found"), "");
+  }
+  kind = null; busy = false; $("agree").disabled = false; refresh();
+};
+addEventListener("beforeunload", e => { if (busy && !$("bar").hidden) e.preventDefault(); });
+
+try {
+  const get = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(r.status); return r; };
+  const meta = await (await get("firmware.json", { cache: "no-cache" })).json();
+  $("version").textContent = meta.version;
+  const bytes = new Uint8Array(await (await get(meta.file + "?" + meta.sha256.slice(0, 16))).arrayBuffer());
+  pkg = await preparePackage(meta, bytes);
+  if (!navigator.requestMIDIAccess) say($("found"), "This browser cannot reach MIDI devices. Use Chrome or Edge on a computer.", "bad");
+} catch { say($("found"), "The firmware could not be loaded. Reload the page.", "bad"); }
+refresh();
+</script>
+</body>
+</html>

@@ -18,6 +18,11 @@ fades out for a new hit) if a real unit runs short.
 
 **New to SY1? Start with the [manual](MANUAL.md).**
 
+## Install
+
+Plug the FM-1 in over USB and open **<https://c0ded00d.github.io/fm1-sy1/>** in Chrome or Edge on a computer. The page
+installs SY1, and updates it later.
+
 ## The kit
 
 | Track | BD | SD | LT | MT | HT | CH | OH | MTL | ZAP |
@@ -90,7 +95,10 @@ against the original), so no PowerShell or .NET is needed. Package identity: `FM
 
 On Windows, run those in WSL from this folder (`wsl -- bash tools/fw_build.sh`).
 
-Install `SY1.fwsc` like any fm1_open firmware (fm1-dock's `fm1_install.py --force`, or M-VAVE's workbench).
+Install your own `SY1.fwsc` like any fm1_open firmware, for example with fm1-dock's `fm1_install.py --force`.
+
+The [install page](https://c0ded00d.github.io/fm1-sy1/) is `docs/` on `main`. `python3 tools/web_package.py` puts the
+built package on it; it is live once that is pushed.
 
 ## Play it in the emulator
 
@@ -112,6 +120,9 @@ all the scenarios side by side. Building with `FW_CFLAGS=-DSY_STRESS` gives a
 load test: every track on every step at the longest DECAY, playing from power-on, with render()'s share of the
 CPU on the top line. `tools/emu_test.sh` runs the
 built package in [fm1-emu](https://github.com/joakimeriksson/fm1-emu) and records its audio and screen.
+
+`node tests/web_update_test.mjs` runs the install page's updater against a simulated FM-1: a full install over SY1, over
+other firmware and over M-VAVE's original, a cable pulled halfway, and the devices and files it must refuse.
 
 ## License
 

@@ -1,7 +1,7 @@
 # SY1 manual
 
 SY1 turns the FM-1 into a drum machine: nine analog-style drums, a 16-step sequencer and 16 patterns. This guide
-is for playing it on the FM-1. To build it or install it, see the [README](README.md).
+is for playing it on the FM-1. To install or update it, use the [install page](https://c0ded00d.github.io/fm1-sy1/).
 
 ![SY1 on the FM-1's panel, playing pattern 1](docs/panel.png)
 
